@@ -36,6 +36,9 @@ pub struct Palette {
     pub button_hover: Rgb,
     pub indicator: Rgb,
     pub accent: Rgb,
+    /// Riquadri non disponibili del pannello rapido (programma mancante).
+    pub disabled_bg: Rgb,
+    pub disabled_text: Rgb,
     pub text: Rgb,
 }
 
@@ -49,6 +52,8 @@ impl Default for Palette {
             button_hover: Rgb(0x3d, 0x3d, 0x3d),
             indicator: Rgb(0x27, 0xae, 0x60),
             accent: Rgb(0x3d, 0xae, 0xe9),
+            disabled_bg: Rgb(0x00, 0x00, 0x00),
+            disabled_text: Rgb(0x6b, 0x6b, 0x6b),
             text: Rgb(0xef, 0xf0, 0xf1),
         }
     }

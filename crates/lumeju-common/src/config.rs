@@ -130,7 +130,7 @@ pub struct MenuSettings {
 
 impl Default for MenuSettings {
     fn default() -> Self {
-        MenuSettings { command: "fuzzel".into() }
+        MenuSettings { command: "fuzzel --config=$HOME/.config/lumeju/fuzzel/fuzzel.ini".into() }
     }
 }
 
@@ -284,7 +284,8 @@ mod tests {
         assert_eq!(c.icons.extra_dirs, vec!["~/x".to_string()]);
         assert_eq!(c.launcher.icon, "foo");
         assert!(!c.panel.show_desktop);
-        assert_eq!(c.menu.command, "fuzzel");
+        assert!(c.menu.command.starts_with("fuzzel"));
+        assert!(c.quick.show_unavailable);
         assert_eq!(c.panel.show_desktop_icon, "lumeju-show-desktop");
     }
 

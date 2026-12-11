@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!-- ~/.config/lumeju/labwc/rc.xml : labwc viene avviato con `labwc -C ~/.config/lumeju/labwc`.
+     Solo le opzioni che lumeju usa; le altre restano ai valori predefiniti. -->
+<labwc_config>
+  <theme>
+    <dropShadows>no</dropShadows>
+  </theme>
+</labwc_config>

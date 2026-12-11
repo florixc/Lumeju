@@ -9,6 +9,7 @@ mod icons;
 mod layout;
 mod menu;
 mod quick;
+mod shield;
 mod toplevels;
 
 use std::num::NonZeroU32;
@@ -25,6 +26,7 @@ use lumeju_common::{
 };
 use menu::{Menu, MenuAction, MenuItem};
 use quick::{Quick, QuickMsg};
+use shield::Shield;
 use lumeju_gfx::{Canvas, Gpu};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Surface},
@@ -51,6 +53,7 @@ use smithay_client_toolkit::{
         pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT, BTN_RIGHT},
         Capability, SeatHandler, SeatState,
     },
+    shm::{Shm, ShmHandler},
     shell::{
         wlr_layer::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
@@ -85,6 +88,7 @@ fn main() {
     let height = cfg.panel.height;
     let tr = Translator::load(&cfg.language);
     let (quick_tx, quick_rx) = channel::channel::<QuickMsg>();
+    let (menu_tx, menu_rx) = channel::channel::<u32>();
 
     let conn = Connection::connect_to_env().expect("impossibile collegarsi a Wayland");
     let (globals, event_queue) = registry_queue_init(&conn).expect("registro Wayland");
@@ -94,6 +98,7 @@ fn main() {
     let layer_shell = LayerShell::bind(&globals, &qh)
         .expect("il compositor non offre wlr-layer-shell (serve labwc o simile)");
     let xdg_shell = XdgShell::bind(&globals, &qh).expect("manca xdg_wm_base");
+    let shm = Shm::bind(&globals, &qh).expect("manca wl_shm");
 
     let surface = compositor.create_surface(&qh);
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Top, Some("lumeju-panel"), None);
@@ -121,6 +126,9 @@ fn main() {
         seat_state: SeatState::new(&globals, &qh),
         compositor,
         xdg_shell,
+        shm,
+        layer_shell,
+        qh: qh.clone(),
         cfg,
         tr,
         layer,
@@ -142,7 +150,10 @@ fn main() {
         quick: None,
         quick_tx,
         desktop_hidden: None,
-        start_child: None,
+        menu_pid: None,
+        menu_tx,
+        shield: None,
+        pending_menu: None,
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
@@ -154,6 +165,14 @@ fn main() {
     handle
         .insert_source(sigusr1, |_, _, app| app.reload())
         .expect("sorgente SIGUSR1");
+    // Il menu applicazioni è finito (scelta, Esc, o chiuso da Start): toglie lo scudo.
+    handle
+        .insert_source(menu_rx, |event, _, app| {
+            if let ChannelEvent::Msg(pid) = event {
+                app.on_menu_exit(pid);
+            }
+        })
+        .expect("canale del menu");
     // Risultati dei comandi del pannello rapido (eseguiti in thread).
     handle
         .insert_source(quick_rx, |event, _, app| {
@@ -176,6 +195,7 @@ fn main() {
     // Le superfici wgpu vanno distrutte prima di quelle Wayland.
     app.menu = None;
     app.quick = None;
+    app.shield = None;
     drop(app.bar);
     drop(app.layer);
 }
@@ -186,6 +206,9 @@ struct App {
     seat_state: SeatState,
     compositor: CompositorState,
     xdg_shell: XdgShell,
+    shm: Shm,
+    layer_shell: LayerShell,
+    qh: QueueHandle<App>,
     cfg: PanelConfig,
     tr: Translator,
     layer: LayerSurface,
@@ -211,8 +234,13 @@ struct App {
     quick_tx: channel::Sender<QuickMsg>,
     /// Finestre ridotte a icona da "Mostra desktop", da ripristinare al clic successivo.
     desktop_hidden: Option<Vec<ZwlrForeignToplevelHandleV1>>,
-    /// Il menu applicazioni (programma esterno) se è in esecuzione.
-    start_child: Option<std::process::Child>,
+    /// Il menu applicazioni (programma esterno): il suo pid finché è in esecuzione.
+    menu_pid: Option<u32>,
+    menu_tx: channel::Sender<u32>,
+    /// Superficie trasparente che assorbe i clic mentre il menu è aperto.
+    shield: Option<Shield>,
+    /// Comando del menu da lanciare appena lo scudo è pronto (così il menu sta sopra).
+    pending_menu: Option<String>,
 }
 
 impl App {
@@ -280,6 +308,8 @@ impl App {
             return;
         };
         match target {
+            // Con il menu aperto si può cliccare solo su Start (per chiuderlo).
+            _ if self.menu_pid.is_some() && target != Target::Start => {}
             Target::Window(i) => {
                 let Some(w) = self.window_at(i) else { return };
                 let Some(seat) = &self.seat else { return };
@@ -299,25 +329,61 @@ impl App {
         }
     }
 
-    /// Il menu è un programma esterno (`[menu] command`): il pannello lo lancia e basta.
-    /// Se è già aperto, un nuovo clic su Start lo chiude, come in Windows.
+    /// Il menu è un programma esterno (`[menu] command`, in lumeju-common.conf). Il pannello
+    /// crea prima uno scudo trasparente a tutto schermo, poi lancia il menu sopra di esso.
+    /// Un clic sullo scudo (cioè fuori dal menu) o su Start chiude il menu.
     fn toggle_start_menu(&mut self) {
-        if let Some(child) = &mut self.start_child {
-            if matches!(child.try_wait(), Ok(None)) {
-                let _ = child.kill();
-                let _ = child.wait();
-                self.start_child = None;
-                return;
-            }
+        if self.menu_pid.is_some() || self.shield.is_some() {
+            self.close_start_menu();
+            return;
         }
-        let cmd = self.cfg.menu.command.trim();
+        let cmd = self.cfg.menu.command.trim().to_string();
         if cmd.is_empty() {
             return;
         }
-        // `exec` fa sì che il processo sia direttamente il menu e non la shell.
-        match std::process::Command::new("sh").arg("-c").arg(format!("exec {cmd}")).spawn() {
-            Ok(child) => self.start_child = Some(child),
-            Err(e) => eprintln!("lumeju-panel: impossibile avviare il menu '{cmd}': {e}"),
+        // Aprire il menu chiude eventuali popup della barra (pannello rapido, menu contestuale).
+        self.quick = None;
+        self.menu = None;
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Shield::LAYER, Some("lumeju-shield"), None);
+        self.shield = Some(Shield::new(layer));
+        self.pending_menu = Some(cmd);
+    }
+
+    /// Lo scudo è pronto: ora si può lanciare il menu, che finirà sopra.
+    fn spawn_menu(&mut self, cmd: String) {
+        // `exec`: il processo è direttamente il menu e non la shell.
+        let child = std::process::Command::new("sh").arg("-c").arg(format!("exec {cmd}")).spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("lumeju-panel: impossibile avviare il menu '{cmd}': {e}");
+                self.shield = None;
+                return;
+            }
+        };
+        let pid = child.id();
+        self.menu_pid = Some(pid);
+        let tx = self.menu_tx.clone();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            let _ = tx.send(pid);
+        });
+    }
+
+    fn close_start_menu(&mut self) {
+        if let Some(pid) = self.menu_pid.take() {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        }
+        self.pending_menu = None;
+        self.shield = None;
+    }
+
+    /// Il menu è terminato: via lo scudo.
+    fn on_menu_exit(&mut self, pid: u32) {
+        if self.menu_pid == Some(pid) {
+            self.menu_pid = None;
+            self.shield = None;
         }
     }
 
@@ -361,6 +427,9 @@ impl App {
     fn right_click(&mut self, qh: &QueueHandle<Self>, serial: u32) {
         let lay = self.layout();
         let target = self.pointer_pos.and_then(|p| lay.hit(p));
+        if self.menu_pid.is_some() {
+            return;
+        }
         if target == Some(Target::ShowDesktop) {
             self.open_quick(qh, &lay, serial);
             return;
@@ -435,7 +504,7 @@ impl App {
 
         let canvas = Canvas::new(&self.gpu, self.gpu.surface_for(popup.wl_surface()));
         let q = Quick::new(canvas, popup, &self.cfg, items, placed, size);
-        for it in &q.items {
+        for it in q.items.iter().filter(|i| i.available) {
             quick::refresh(&self.quick_tx, &it.def);
         }
         self.quick = Some(q);
@@ -499,6 +568,9 @@ impl App {
             PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
                 let Some(q) = &mut self.quick else { return };
                 let Some(idx) = q.hit(pos) else { return };
+                if !q.items[idx].available {
+                    return;
+                }
                 match q.items[idx].def.kind {
                     ItemKind::Toggle => {
                         let it = &mut q.items[idx];
@@ -579,7 +651,11 @@ impl OutputHandler for App {
 }
 
 impl LayerShellHandler for App {
-    fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {
+    fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self.shield.as_ref().is_some_and(|s| s.layer.wl_surface() == layer.wl_surface()) {
+            self.shield = None;
+            return;
+        }
         self.exit = true;
     }
 
@@ -587,10 +663,21 @@ impl LayerShellHandler for App {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _layer: &LayerSurface,
+        layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _serial: u32,
     ) {
+        // Configurazione dello scudo: gli attacchiamo il buffer trasparente.
+        let is_shield = self.shield.as_ref().is_some_and(|s| s.layer.wl_surface() == layer.wl_surface());
+        if is_shield {
+            if let Some(sh) = &mut self.shield {
+                sh.attach(&self.shm, configure.new_size.0, configure.new_size.1);
+            }
+            if let Some(cmd) = self.pending_menu.take() {
+                self.spawn_menu(cmd);
+            }
+            return;
+        }
         self.width = NonZeroU32::new(configure.new_size.0).map_or(self.width, NonZeroU32::get);
         self.height = NonZeroU32::new(configure.new_size.1).map_or(self.height, NonZeroU32::get);
         self.configured = true;
@@ -628,6 +715,12 @@ impl PopupHandler for App {
         if self.quick.as_ref().is_some_and(|q| q.popup.wl_surface() == popup.wl_surface()) {
             self.quick = None;
         }
+    }
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
     }
 }
 
@@ -710,6 +803,14 @@ impl PointerHandler for App {
                         }
                     }
                     _ => {}
+                }
+                continue;
+            }
+
+            // Clic sullo scudo (fuori dal menu applicazioni, con qualunque tasto): chiude il menu
+            if self.shield.as_ref().is_some_and(|s| s.layer.wl_surface() == &event.surface) {
+                if matches!(event.kind, PointerEventKind::Press { .. }) {
+                    self.close_start_menu();
                 }
                 continue;
             }

@@ -1,0 +1,3 @@
+# Profilo di pcmanfm-qt (sfondo e icone del desktop).
+# Il file settings.conf lo crea pcmanfm-qt la prima volta:
+# tasto destro sul desktop > Preferenze del desktop.

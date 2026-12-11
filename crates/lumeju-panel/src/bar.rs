@@ -28,6 +28,10 @@ fn col(c: Rgb) -> Color32 {
 /// Disegna un'icona (per nome) centrata in `r`, con lato logico `side`.
 /// Restituisce false se l'icona non esiste, così il chiamante disegna il segnaposto.
 pub(crate) fn icon(ui: &egui::Ui, icons: &mut IconLoader, name: &str, r: Rect, side: f32, scale: f32) -> bool {
+    icon_tint(ui, icons, name, r, side, scale, Color32::WHITE)
+}
+
+pub(crate) fn icon_tint(ui: &egui::Ui, icons: &mut IconLoader, name: &str, r: Rect, side: f32, scale: f32, tint: Color32) -> bool {
     let px = (side * scale).round().max(1.0) as u32;
     match icons.texture(ui.ctx(), name, px) {
         Some(tex) => {
@@ -36,7 +40,7 @@ pub(crate) fn icon(ui: &egui::Ui, icons: &mut IconLoader, name: &str, r: Rect, s
                 tex.id(),
                 dest,
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
+                tint,
             );
             true
         }

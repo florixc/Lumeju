@@ -42,3 +42,4 @@ quick-airplane = Airplane mode
 quick-settings = Settings
 quick-state-on = On
 quick-state-off = Off
+quick-state-unavailable = Missing

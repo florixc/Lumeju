@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Termina sessione
+Name[en]=Log out
+Exec=labwc --exit
+Icon=system-log-out
+Terminal=false
+Categories=System;

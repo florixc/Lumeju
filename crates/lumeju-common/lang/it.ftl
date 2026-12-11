@@ -44,3 +44,4 @@ quick-airplane = Modalità aereo
 quick-settings = Impostazioni
 quick-state-on = On
 quick-state-off = Off
+quick-state-unavailable = Assente

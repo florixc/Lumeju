@@ -30,6 +30,8 @@ pub struct QuickMsg {
 
 pub struct Item {
     pub def: QuickItem,
+    /// Il programma che serve a questa voce esiste: se no, è mostrata spenta e non risponde.
+    pub available: bool,
     pub label: String,
     pub on: bool,
     pub value: u32,
@@ -72,15 +74,19 @@ pub fn prepare(cfg: &PanelConfig, tr: &Translator) -> Option<(Vec<Item>, Vec<Pla
     let q = &cfg.quick;
     let items: Vec<Item> = quick::resolve(q)
         .into_iter()
-        .filter(|d| d.needs.as_deref().is_none_or(in_path))
         .map(|def| {
+            let available = def.needs.as_deref().is_none_or(in_path);
+            (def, available)
+        })
+        .filter(|(_, available)| *available || q.show_unavailable)
+        .map(|(def, available)| {
             let label = def
                 .label_id
                 .as_deref()
                 .map(|id| tr.tr(id))
                 .or_else(|| def.label.clone())
                 .unwrap_or_else(|| def.id.clone());
-            Item { def, label, on: false, value: 0, detail: None }
+            Item { def, available, label, on: false, value: 0, detail: None }
         })
         .collect();
     let sizes: Vec<(u32, u32)> = items.iter().map(|i| (i.def.cols, i.def.rows)).collect();
@@ -147,6 +153,7 @@ impl Quick {
         let (tile, gap, pad) = (self.tile, self.gap, self.pad);
         let (hover, drag) = (self.hover, self.drag);
         let (on_txt, off_txt) = (tr.tr("quick-state-on"), tr.tr("quick-state-off"));
+        let na_txt = tr.tr("quick-state-unavailable");
         let Quick { canvas, items, placed, size, popup, .. } = self;
         popup.wl_surface().set_buffer_scale(scale);
         let scale_f = scale as f32;
@@ -155,9 +162,13 @@ impl Quick {
             for pl in placed.iter() {
                 let it = &items[pl.index];
                 let r = rect(tile, gap, pad, pl);
-                let is_on = it.def.kind == ItemKind::Toggle && it.on;
-                let hovered = hover == Some(pl.index) || drag == Some(pl.index);
-                let bg = if is_on {
+                let is_on = it.available && it.def.kind == ItemKind::Toggle && it.on;
+                let tint = if it.available { Color32::WHITE } else { Color32::WHITE.gamma_multiply(0.35) };
+                let text_col = if it.available { col(pal.text) } else { col(pal.disabled_text) };
+                let hovered = it.available && (hover == Some(pl.index) || drag == Some(pl.index));
+                let bg = if !it.available {
+                    pal.disabled_bg
+                } else if is_on {
                     pal.button_hover
                 } else if hovered {
                     pal.button_active
@@ -166,8 +177,8 @@ impl Quick {
                 };
                 match it.def.kind {
                     ItemKind::Slider => {
-                        p.rect_filled(r, 0.0, col(pal.button_open));
-                        let fill_w = r.width() * it.value as f32 / 100.0;
+                        p.rect_filled(r, 0.0, col(if it.available { pal.button_open } else { pal.disabled_bg }));
+                        let fill_w = if it.available { r.width() * it.value as f32 / 100.0 } else { 0.0 };
                         if fill_w > 0.0 {
                             let f = Rect::from_min_size(r.min, vec2(fill_w, r.height()));
                             p.rect_filled(f, 0.0, col(pal.button_hover));
@@ -175,13 +186,14 @@ impl Quick {
                             p.rect_filled(u, 0.0, col(pal.indicator));
                         }
                         let cell = Rect::from_min_size(r.min, vec2(tile, r.height()));
-                        draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label);
+                        draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label, tint, text_col);
+                        let value_txt = if it.available { format!("{}%", it.value) } else { "—".to_string() };
                         p.text(
                             Pos2::new(r.right() - 10.0, r.center().y),
                             Align2::RIGHT_CENTER,
-                            format!("{}%", it.value),
+                            value_txt,
                             FontId::proportional(13.0),
-                            col(pal.text),
+                            text_col,
                         );
                     }
                     ItemKind::Toggle | ItemKind::Link => {
@@ -189,9 +201,10 @@ impl Quick {
                         let wide = r.width() > tile * 1.5;
                         if wide {
                             let cell = Rect::from_min_size(r.min, vec2(tile, r.height()));
-                            draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label);
+                            draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label, tint, text_col);
                             let clip = Rect::from_min_max(Pos2::new(r.left() + tile, r.top()), Pos2::new(r.right() - 6.0, r.bottom()));
                             let second = match (&it.detail, it.def.kind) {
+                                _ if !it.available => Some(na_txt.clone()),
                                 (Some(d), _) if !d.is_empty() => Some(d.clone()),
                                 (_, ItemKind::Toggle) => Some(if it.on { on_txt.clone() } else { off_txt.clone() }),
                                 _ => None,
@@ -199,15 +212,15 @@ impl Quick {
                             let pp = p.with_clip_rect(clip);
                             let cy = r.center().y;
                             if let Some(s) = second {
-                                pp.text(Pos2::new(clip.left(), cy - 9.0), Align2::LEFT_CENTER, &it.label, FontId::proportional(13.0), col(pal.text));
-                                pp.text(Pos2::new(clip.left(), cy + 8.0), Align2::LEFT_CENTER, s, FontId::proportional(11.0), col(pal.text).gamma_multiply(0.7));
+                                pp.text(Pos2::new(clip.left(), cy - 9.0), Align2::LEFT_CENTER, &it.label, FontId::proportional(13.0), text_col);
+                                pp.text(Pos2::new(clip.left(), cy + 8.0), Align2::LEFT_CENTER, s, FontId::proportional(11.0), text_col.gamma_multiply(0.7));
                             } else {
-                                pp.text(Pos2::new(clip.left(), cy), Align2::LEFT_CENTER, &it.label, FontId::proportional(13.0), col(pal.text));
+                                pp.text(Pos2::new(clip.left(), cy), Align2::LEFT_CENTER, &it.label, FontId::proportional(13.0), text_col);
                             }
                         } else {
                             let cell = Rect::from_center_size(Pos2::new(r.center().x, r.top() + 18.0), vec2(24.0, 24.0));
-                            draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label);
-                            small_label(&p, &it.label, r, col(pal.text));
+                            draw_icon(ui, icons, &it.def.icon, cell, 24.0, scale_f, &p, &pal, &it.label, tint, text_col);
+                            small_label(&p, &it.label, r, text_col);
                         }
                         if is_on {
                             let u = Rect::from_min_max(Pos2::new(r.left() + 6.0, r.bottom() - 3.0), Pos2::new(r.right() - 6.0, r.bottom()));
@@ -268,11 +281,14 @@ fn draw_icon(
     p: &egui::Painter,
     pal: &lumeju_common::palette::Palette,
     label: &str,
+    tint: Color32,
+    text_col: Color32,
 ) {
-    if !crate::bar::icon(ui, icons, name, cell, side, scale) {
-        p.circle_stroke(cell.center(), side * 0.4, Stroke::new(1.5, col(pal.text)));
+    let _ = pal;
+    if !crate::bar::icon_tint(ui, icons, name, cell, side, scale, tint) {
+        p.circle_stroke(cell.center(), side * 0.4, Stroke::new(1.5, text_col));
         let initial = label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-        p.text(cell.center(), Align2::CENTER_CENTER, initial, FontId::proportional(side * 0.5), col(pal.text));
+        p.text(cell.center(), Align2::CENTER_CENTER, initial, FontId::proportional(side * 0.5), text_col);
     }
 }
 

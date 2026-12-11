@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Spegni
+Name[en]=Shut down
+Exec=loginctl poweroff
+Icon=system-shutdown
+Terminal=false
+Categories=System;

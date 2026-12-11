@@ -1,46 +1,70 @@
 # lumeju
 
-Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
+Shell in Rust per labwc (Wayland), in stile barra di Windows con colori Breeze Dark.
+Programmi: `lumeju-panel` (barra, pannello rapido), `lumeju-confirm` (in pausa).
+Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (disegno).
 
-## Stato (v0.6)
+## Stato (v0.7)
 
-`lumeju-panel`: barra in basso con wlr-layer-shell, disegnata con egui su wgpu.
-- Legge `~/.config/lumeju/lumeju-common.conf` e poi `lumeju-panel.conf` (l'ultimo vince).
-- Zone: Start | app aperte | orologio | Mostra desktop.
-- Un pulsante per ogni finestra aperta (nessun raggruppamento), con icona vera,
-  titolo e segmento verde.
-- Clic sinistro su un pulsante: porta in primo piano / riduce a icona / ripristina.
-- Clic destro su un pulsante: menu (Ripristina o Riduci a icona, Chiudi). Il menu è un
-  popup xdg con grab: un clic fuori lo chiude.
+- Barra in basso (wlr-layer-shell, egui su wgpu): Start | app aperte | orologio | Mostra desktop.
+- Un pulsante per finestra aperta (nessun raggruppamento), icone vere, clic = porta in primo
+  piano / riduce a icona / ripristina; tasto destro = menu (Ripristina o Riduci, Chiudi).
 - Clic su Mostra desktop: riduce tutte le finestre; un secondo clic le ripristina.
-- Orologio su due righe, aggiornato all'inizio di ogni minuto.
-- Testi tradotti (Fluent), vedi sotto.
-- Clic sinistro su Start: lancia il programma scelto in `[menu] command` (es. `fuzzel`);
-  un secondo clic lo chiude. Il menu è un processo esterno e separato dalla barra.
-- Ricarica della configurazione: `pkill -USR1 lumeju-panel` (colori, altezza, allineamento,
-  icone, lingua, comando del menu), senza riavviare la barra.
-- Pannello rapido: tasto destro su Mostra desktop. Griglia guidata da `[quick]` in
-  `lumeju-panel.conf`: elenco di voci (interruttori, cursori, collegamenti), ciascuna con i
-  comandi esterni che ne leggono e cambiano lo stato. I comandi girano in thread a parte.
+- Menu applicazioni = programma esterno (`[menu] command`, in lumeju-common.conf, es. fuzzel).
+  Il clic su Start crea uno scudo trasparente a tutto schermo e lancia il menu sopra di esso:
+  un clic fuori dal menu (qualunque tasto, anche su Start) lo chiude.
+- Pannello rapido: tasto destro su Mostra desktop, a filo del bordo destro. Griglia guidata da
+  `[quick]`: interruttori, cursori, collegamenti, con comandi esterni. Le voci il cui programma
+  manca restano visibili, spente (nero e testo grigio, colori `disabled_*`).
+- `pkill -USR1 lumeju-panel` rilegge i file di configurazione senza riavviare la barra.
 - Non ancora: menu speciale (tasto destro su Start), app fissate, raggruppamento, tray.
 
-## Menu esterno (fuzzel)
+## Dove sta ogni cosa: ~/.config/lumeju/
 
-    sudo apt install fuzzel
-    mkdir -p ~/.config/fuzzel ~/bin
-    cp esempi/fuzzel/fuzzel.ini ~/.config/fuzzel/
-    cp target/release/lumeju-panel ~/bin/
+    ~/.config/lumeju/
+    ├── lumeju-common.conf      impostazioni condivise: lingua, menu, icone, colori
+    ├── lumeju-panel.conf       barra e pannello rapido (vince su common)
+    ├── labwc/                  rc.xml, autostart, environment  (labwc -C)
+    ├── fuzzel/fuzzel.ini       il menu provvisorio             (fuzzel --config)
+    ├── pcmanfm-qt/             profilo "lumeju": sfondo e icone del desktop
+    └── azioni/*.desktop        Termina sessione, Riavvia, Spegni (visibili nei menu)
 
-In `lumeju-panel.conf`: `[menu]` con `command = "fuzzel"`. Per cambiare menu basta cambiare
-quella riga e inviare SIGUSR1.
+- labwc legge la sua cartella con `-C`, fuzzel con `--config` (è nel comando di `[menu]`).
+- pcmanfm-qt non ha un'opzione per la cartella, ma ha i profili: `--profile=lumeju` usa
+  `~/.config/pcmanfm-qt/lumeju/`, che l'installatore collega a `~/.config/lumeju/pcmanfm-qt/`.
+  (Non si sposta tutto con `XDG_CONFIG_HOME`: le app lanciate dal desktop lo erediterebbero.)
+- `azioni/` va letta dal menu: l'installatore ne collega i file in `~/.local/share/applications/`.
+
+## Compilare (nella VM)
+
+Serve Rust >= 1.95 (rustup; il cargo di Debian trixie è troppo vecchio):
+
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --profile minimal -y
+    . "$HOME/.cargo/env"
+    sudo apt install build-essential pkg-config libwayland-client0 libvulkan1 mesa-vulkan-drivers
+    cargo build --release --workspace
+
+## Installare
+
+    ./installa.sh utente           # copia le configurazioni in ~/.config/lumeju (non sovrascrive)
+    sudo ./installa.sh sistema     # binari in /usr/local/bin e voce "Lumeju" per l'accesso
+
+Per portare i binari su un'altra macchina identica (x86_64, Debian 13): copia
+`target/release/lumeju-panel` e rilancia `sudo ./installa.sh sistema` da una cartella che lo contiene.
+La sessione si avvia con `labwc -C ~/.config/lumeju/labwc` (vedi `sessione/lumeju-session`).
+
+## Traduzioni
+
+Testi in file Fluent `<lingua>.ftl` (it, en, incorporati). Gli identificatori usano i trattini
+(`panel-window-close`): in Fluent il punto è riservato agli attributi. Ricerca: 
+`~/.local/share/lumeju/lang/`, poi `$XDG_DATA_DIRS/lumeju/lang/`, poi i file incorporati.
+Lingua in `[language]` di lumeju-common.conf.
 
 ## In pausa
 
-`lumeju-confirm` (finestra di conferma con conto alla rovescia per spegni/riavvia/termina
-sessione) è compilato ma messo da parte; i file di esempio sono in `esempi/in-pausa/`.
-Anche il Bloc Num sempre attivo all'avvio di labwc è rimandato.
+`lumeju-confirm` (conferma con conto alla rovescia per spegni/riavvia/termina sessione) è nel
+codice ma non è usato. Bloc Num sempre attivo all'avvio: rimandato.
 
-## labwc
+## Test
 
-`esempi/labwc/rc.xml` contiene `<dropShadows>no`. Se hai già un `~/.config/labwc/rc.xml`,
-aggiungi solo quella riga.
+    cargo test --workspace

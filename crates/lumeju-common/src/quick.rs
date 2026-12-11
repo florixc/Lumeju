@@ -60,6 +60,8 @@ pub struct QuickSettings {
     pub padding: u32,
     /// true: una voce piccola riempie i buchi lasciati prima; false: ordine rigoroso.
     pub dense: bool,
+    /// true: le voci il cui programma manca restano visibili, spente (colori `disabled_*`).
+    pub show_unavailable: bool,
     /// Le voci da mostrare, nell'ordine.
     pub items: Vec<String>,
     /// Definizioni o modifiche: `[quick.item.nome]`.
@@ -75,6 +77,7 @@ impl Default for QuickSettings {
             gap: 8,
             padding: 12,
             dense: true,
+            show_unavailable: true,
             items: ["wifi", "bluetooth", "volume", "brightness", "airplane", "settings"]
                 .iter()
                 .map(|s| s.to_string())
