@@ -155,3 +155,4 @@ calendar-weekday-short-4 = Th
 calendar-weekday-short-5 = Fr
 calendar-weekday-short-6 = Sa
 calendar-weekday-short-7 = Su
+panel-window-new-window = New window

@@ -59,17 +59,13 @@ impl IconLoader {
 
     /// Icona pronta da disegnare, rasterizzata a `px` pixel fisici. Vale `None` se non esiste.
     pub fn texture(&mut self, ctx: &egui::Context, name: &str, px: u32) -> Option<egui::TextureHandle> {
-        let ctx_id = ctx as *const egui::Context as usize;
         let key = (name.to_string(), px);
-        if let Some(t) = self.textures.get(&ctx_id).and_then(|m| m.get(&key)) {
-            return t.clone();
+        if !self.images.contains_key(&key) {
+            let img = self.find_file(name, px).and_then(|p| rasterize(&p, px));
+            self.images.insert(key.clone(), img);
         }
-        let tex = self
-            .find_file(name, px)
-            .and_then(|p| rasterize(&p, px))
-            .map(|img| ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR));
-        self.textures.entry(ctx_id).or_default().insert(key, tex.clone());
-        tex
+        let img = self.images.get(&key)?.clone()?;
+        Some(ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR))
     }
 
     /// Nome dell'icona di una finestra, dal suo app_id: prima il file .desktop, poi l'app_id stesso.

@@ -143,6 +143,7 @@ pub struct State {
     pub ctx: Option<Ctx>,
     /// Cartella del desktop (dove va "Aggiungi al desktop"); None = non disponibile.
     pub desktop_dir: Option<PathBuf>,
+    category_order: Vec<Category>,
     locale: String,
     conf_path: Option<PathBuf>,
 }
@@ -166,6 +167,7 @@ impl State {
             .collect();
         let (w, h) = dims.natural_size();
         let lay = Layout::new(&dims, w as f32, h as f32);
+        let category_order = category_order.to_vec();
         let mut st = State {
             apps,
             groups,
@@ -182,11 +184,19 @@ impl State {
             drag: None,
             ctx: None,
             desktop_dir: None,
+            category_order,
             locale,
             conf_path,
         };
         st.refresh_fav_entries();
         st
+    }
+
+    pub fn replace_apps(&mut self, apps: Vec<App>) {
+        if apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>() == self.apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>() { return; }
+        self.apps = apps;
+        self.groups = self.category_order.iter().filter_map(|&c| { let idx: Vec<usize> = self.apps.iter().enumerate().filter(|(_, a)| a.category == c).map(|(i, _)| i).collect(); (!idx.is_empty()).then_some((c, idx)) }).collect();
+        if !self.query.trim().is_empty() { self.results = crate::search::search(&self.apps, &self.query, MAX_RESULTS); if self.selected >= self.results.len() { self.selected = 0; } }
     }
 
     /// Il compositore ha concesso queste dimensioni.

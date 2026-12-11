@@ -16,6 +16,7 @@ mod state;
 mod ui;
 
 use std::num::NonZeroU32;
+use std::time::Duration;
 
 use apps::Category;
 use favorites::{Fav, Favorites};
@@ -154,12 +155,21 @@ fn main() {
         pointer: None,
         kb_focus: false,
         ctrl_or_alt: false,
+        last_scan: std::time::Instant::now(),
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
+    let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue)
-        .insert(event_loop.handle())
+        .insert(handle.clone())
         .expect("sorgente Wayland");
+    {
+        use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+        let secs = app.cfg.menu.rescan_secs;
+        if secs > 0 {
+            let _ = handle.insert_source(Timer::from_duration(Duration::from_secs(secs)), |_, _, app| { app.rescan(); TimeoutAction::ToDuration(Duration::from_secs(app.cfg.menu.rescan_secs.max(1))) });
+        }
+    }
     while !app.exit {
         event_loop.dispatch(None, &mut app).expect("errore nel ciclo di eventi");
     }
@@ -193,6 +203,7 @@ struct App {
     kb_focus: bool,
     /// Ctrl o Alt premuti: i tasti non diventano testo da cercare.
     ctrl_or_alt: bool,
+    last_scan: std::time::Instant,
 }
 
 impl App {
@@ -220,6 +231,16 @@ impl App {
                 self.exit = true;
             }
         }
+    }
+
+    fn rescan(&mut self) {
+        let locale = if self.cfg.language.locale == "auto" { crate::desktop::env_locale() } else { self.cfg.language.locale.replace('-', "_") };
+        let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let apps = crate::apps::scan(&crate::apps::data_dirs(), &locale, &current);
+        let before = self.st.apps.len();
+        self.st.replace_apps(apps);
+        if self.st.apps.len() != before { self.redraw(); }
+        self.last_scan = std::time::Instant::now();
     }
 
     fn on_key(&mut self, event: KeyEvent) {

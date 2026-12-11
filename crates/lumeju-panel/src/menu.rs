@@ -17,6 +17,7 @@ pub enum MenuAction {
     WindowRestore(ZwlrForeignToplevelHandleV1),
     WindowMinimize(ZwlrForeignToplevelHandleV1),
     WindowClose(ZwlrForeignToplevelHandleV1),
+    WindowNewWindow(String),
 }
 
 pub struct MenuItem {
