@@ -14,13 +14,13 @@ pub struct State {
     pub cfg: DesktopConfig, pub dir: PathBuf, pub items: Vec<Item>, pub cols: u32, pub rows: u32,
     pub width: f32, pub height: f32, pub pointer: Option<(f32, f32)>, pub hover: Option<usize>,
     pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
-    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>,
+    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
 }
 
 fn display_lines(name: &str) -> Vec<String> {
     // Etichetta su 1-2 righe, avvolta per parole, SOLO per conteggio caratteri, al rescan.
     // Niente layout egui, niente misura del testo: e` quello che costava a ogni frame.
-    // Riga ~12 caratteri. Tronca SOLO come ultima spiaggia: se dopo 2 righe resta ancora testo, … sulla 2a.
+    // Riga ~12 caratteri. Fino a 3 righe come pcmanfm. Tronca SOLO come ultima spiaggia: se dopo 3 righe resta ancora testo, … sulla 3a.
     let mut lines: Vec<String> = Vec::new();
     let mut cur = String::new();
     for w in name.split_whitespace() {
@@ -31,7 +31,7 @@ fn display_lines(name: &str) -> Vec<String> {
                 let a: String = it.by_ref().take(12).collect();
                 let b: String = it.collect();
                 lines.push(a);
-                if lines.len() >= 2 {
+                if lines.len() >= 3 {
                     // ultima spiaggia: tronca la 2a riga
                     let mut t: String = b.chars().take(11).collect();
                     if b.chars().count() > 11 { t.push('\u{2026}'); }
@@ -44,8 +44,8 @@ fn display_lines(name: &str) -> Vec<String> {
             cur.push(' '); cur.push_str(w);
         } else {
             lines.push(std::mem::take(&mut cur));
-            if lines.len() >= 2 {
-                // Non ci sta in 2 righe: tronca qui, ultima spiaggia.
+            if lines.len() >= 3 {
+                // Non ci sta in 3 righe: tronca qui, ultima spiaggia.
                 let mut t: String = w.chars().take(11).collect();
                 if w.chars().count() > 11 { t.push('\u{2026}'); }
                 // se c'erano altre parole dopo, metti … comunque
@@ -54,8 +54,8 @@ fn display_lines(name: &str) -> Vec<String> {
             }
             cur = w.to_string();
         }
-        if lines.len() >= 2 && !cur.is_empty() {
-            // Abbiamo gia` 2 righe piene e avanza ancora: tronca la 2a.
+        if lines.len() >= 3 && !cur.is_empty() {
+            // Abbiamo gia` 3 righe piene e avanza ancora: tronca la 2a.
             let mut t = lines.pop().unwrap();
             while t.chars().count() > 11 { t.pop(); }
             t.push('\u{2026}');
@@ -102,7 +102,7 @@ fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
-        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None };
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None };
         let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
@@ -196,21 +196,22 @@ impl State {
     fn open(&self, idx: usize, admin: bool) { if let Some(cmd)=self.open_command(idx, admin) { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); } }
     pub fn motion(&mut self, x: f32, y: f32) -> Outcome {
         self.pointer=Some((x,y));
-        // Durante il drag ridisegna SOLO se cambia la cella di destinazione.
-        // Prima ridisegnava ad ogni pixel di movimento: in VM software era il collo di bottiglia.
+        // MOUSE DA SOLO: NON RIDISENGNA MAI. Come pcmanfm: il passaggio del mouse non invalida niente.
+        // Prima ogni cambio di hover rifaceva un frame intero 1920x1080: da li` gli scatti.
+        // Si ridisegna solo: drag (se cambia cella), clic (selezione), rilascio.
         if self.dragging.is_some() {
             let cell = self.cell_at_pos(x,y);
             if cell == self.drag_cell { return Outcome::None; }
             self.drag_cell = cell; return Outcome::Redraw;
         }
-        // Inizia trascinamento se premuto e mosso abbastanza.
         if let (Some(p), Some((px,py))) = (self.pressed, self.press_pos) {
             if (px-x).abs()>5.0 || (py-y).abs()>5.0 { self.dragging=Some(p); self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }
         }
-        let h=self.item_at_pos(x,y); if h!=self.hover { self.hover=h; return Outcome::Redraw; }
+        // Hover aggiornato in memoria, ma senza redraw: il focus visivo e` solo al clic (testo invertito).
+        self.hover=self.item_at_pos(x,y);
         Outcome::None
     }
-    pub fn leave(&mut self) -> Outcome { self.pointer=None; self.hover=None; Outcome::Redraw }
+    pub fn leave(&mut self) -> Outcome { self.pointer=None; self.hover=None; Outcome::None }
     pub fn press(&mut self, x: f32, y: f32, right: bool) -> Outcome {
         if let Some((idx, mx, my)) = self.ctx {
             let (rx, ry, rw, rh) = self.ctx_rect(mx, my);
@@ -219,7 +220,11 @@ impl State {
         }
         if self.props.is_some() { if !self.in_props(x,y) { self.props=None; return Outcome::Redraw; } return Outcome::None; }
         if right { if let Some(i)=self.item_at_pos(x,y) { self.ctx=Some((i,x,y)); return Outcome::Redraw; } return Outcome::None; }
+        if !right && self.item_at_pos(x,y).is_none() && self.selected.is_some() { self.selected = None; return Outcome::Redraw; }
         if let Some(i)=self.item_at_pos(x,y) {
+            // Clic = seleziona: evidenziato SOLO il testo (nero su bianco traslucido, come pcmanfm).
+            // L'icona non si tocca. E` l'unico redraw del clic.
+            if self.selected != Some(i) { self.selected = Some(i); return Outcome::Redraw; }
             let now=Instant::now();
             let is_double=self.pressed==Some(i) && self.press_at.map(|t| now.duration_since(t).as_millis()<400).unwrap_or(false) && self.press_pos.map(|(px,py)| (px-x).abs()<6.0 && (py-y).abs()<6.0).unwrap_or(false);
             self.pressed=Some(i); self.press_at=Some(now); self.press_pos=Some((x,y));

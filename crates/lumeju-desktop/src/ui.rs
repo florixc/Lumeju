@@ -24,13 +24,9 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
     for (i, it) in st.items.iter().enumerate() {
         let (x, y, t, _) = st.cell_rect(it.x, it.y);
         let rect = Rect::from_min_size(Pos2::new(x, y), vec2(t, t));
-        let hovered = st.hover == Some(i) || st.dragging == Some(i);
-        let dragging = st.dragging == Some(i);
-        if hovered {
-            let r = if dragging { Rect::from_min_size(Pos2::new(x-2.0, y-2.0), vec2(t+4.0, t+4.0)) } else { rect };
-            p.rect_filled(r, 4.0, Color32::from_rgba_premultiplied(255,255,255,28));
-            p.rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_rgba_premultiplied(255,255,255,60)), StrokeKind::Inside);
-        }
+        // NIENTE rettangolo hover: il mouse da solo non evidenzia niente.
+        // Solo al clic si evidenzia SOLO il testo (sotto), mai l'icona. Cosi` si ridisegna il meno possibile.
+        let _ = rect;
         let icon_side = cfg.desktop.icon.max(16) as f32;
         let center = Pos2::new(x + t/2.0, y + 8.0 + icon_side/2.0);
         if !icon(ui, icons, &it.icon, center, icon_side, scale) {
@@ -46,17 +42,36 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
             p.add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::new(1.0, Color32::BLACK)));
             p.line_segment([Pos2::new(ax+2.0, ay+10.0), Pos2::new(ax+10.0, ay+2.0)], Stroke::new(2.0, Color32::BLACK));
         }
-        // Etichetta su 1-2 righe, gia` avvolta al rescan (it.display).
-        // UN layout per riga, NIENTE ombra doppia: prima si disegnava ogni testo 2 volte (ombra + testo),
-        // ed era meta` del costo del testo. Ora un solo disegno per riga.
+        // Etichetta su 1-3 righe, gia` avvolta al rescan (it.display).
+        // - Normale: testo bianco + ombra (l'ombra serve, sennò su sfondo chiaro il testo sparisce).
+        // - Selezionata (clic): SOLO il testo invertito, come pcmanfm: testo nero su bianco leggermente trasparente.
+        //   L'icona non si tocca, il rettangolo è solo intorno al testo, non alla cella.
         let ty = y + 8.0 + icon_side + 4.0;
+        let selected = st.selected == Some(i);
+        if selected {
+            // Misura larghezza massima delle righe per il rettangolo bianco sul testo.
+            let mut max_w = 0.0f32;
+            for line in it.display.iter() {
+                let g = p.layout_no_wrap(line.clone(), font.clone(), Color32::WHITE);
+                max_w = max_w.max(g.size().x);
+            }
+            let n = it.display.len() as f32;
+            let bw = max_w + 6.0; let bh = n * 13.0 + 2.0;
+            let bx = x + (t - bw)/2.0; let by = ty - 1.0;
+            p.rect_filled(Rect::from_min_size(Pos2::new(bx, by), vec2(bw, bh)), 2.0, Color32::from_rgba_premultiplied(255,255,255,200));
+        }
         for (li, line) in it.display.iter().enumerate() {
             let g = p.layout_no_wrap(line.clone(), font.clone(), Color32::WHITE);
             let tx = x + (t - g.size().x)/2.0;
             let yy = ty + li as f32 * 13.0;
-            p.text(Pos2::new(tx, yy), Align2::LEFT_TOP, g.text(), font.clone(), Color32::WHITE);
+            if selected {
+                p.text(Pos2::new(tx, yy), Align2::LEFT_TOP, g.text(), font.clone(), Color32::BLACK);
+            } else {
+                // Ombra: serve, sennò su sfondo chiaro il testo bianco sparisce.
+                p.text(Pos2::new(tx+1.0, yy+1.0), Align2::LEFT_TOP, g.text(), font.clone(), Color32::BLACK);
+                p.text(Pos2::new(tx, yy), Align2::LEFT_TOP, g.text(), font.clone(), Color32::WHITE);
+            }
         }
-        // Colore fisso bianco (label_color=white, niente luminanza): niente calcolo per etichetta.
         let _ = small;
     }
     // Menu contestuale: Apri / Apri come amministratore / Proprieta` / Chiudi.
