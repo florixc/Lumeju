@@ -200,13 +200,12 @@ impl State {
         // Prima ogni cambio di hover rifaceva un frame intero 1920x1080: da li` gli scatti.
         // Si ridisegna solo: drag (se cambia cella), clic (selezione), rilascio.
         if self.dragging.is_some() {
-            // Punto debole n.1 di prima: il fantasma non seguiva il mouse, si aggiornava solo a cambio cella.
-            // Ora drag_pos segue il mouse a ogni evento, cosi` il fantasma e` fluido.
-            // Il redraw pero` si fa solo se cambia cella OPPURE se il mouse si e` mosso di >2px: cosi` non si fanno 100 frame/s.
+            // Rettangolo SOLO sulla griglia, come il menu: scatta di cella in cella, NON segue il mouse.
+            // Il mouse puo` muoversi quanto vuole dentro la stessa cella: zero redraw.
+            // Si ridisegna SOLO quando cambia la cella di destinazione.
             let cell = self.cell_at_pos(x,y);
-            let moved = self.drag_pos.map(|(px,py)| (px-x).abs()>2.0 || (py-y).abs()>2.0).unwrap_or(true);
             self.drag_pos = Some((x,y));
-            if cell == self.drag_cell && !moved { return Outcome::None; }
+            if cell == self.drag_cell { return Outcome::None; }
             self.drag_cell = cell; return Outcome::Redraw;
         }
         if let (Some(p), Some((px,py))) = (self.pressed, self.press_pos) {

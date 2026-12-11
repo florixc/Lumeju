@@ -63,10 +63,9 @@ impl App {
         // Prima ogni evento di mouse faceva un frame intero 1920x1080 in software: da li` gli scatti.
         // Se arriva un altro redraw entro 33ms, lo si salta: il prossimo evento lo fara` dopo.
         // Il drag resta fluido perche' 30 fps bastano a seguire il mouse.
-        // Punto debole n.2 di prima: throttle a 33ms anche durante il drag = max 30 fps, il mouse va a 120Hz.
-        // Durante il drag: max 60 fps (16ms), fuori dal drag: max 30 fps (33ms). Le aree sono prefissate,
-        // quindi il drag non deve ricalcolare niente, solo spostare il fantasma.
-        let limit = if self.st.dragging.is_some() { 16 } else { 33 };
+        // Solo rettangolo su griglia: niente fantasma da inseguire, throttle sempre 33ms.
+        // Il drag ridisegna solo a cambio cella, quindi 30 fps bastano e avanzano.
+        let limit = 33;
         let now = std::time::Instant::now();
         if now.duration_since(self.last_redraw).as_millis() < limit { return; }
         self.last_redraw = now;
