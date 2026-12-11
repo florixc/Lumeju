@@ -46,17 +46,17 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
             p.add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::new(1.0, Color32::BLACK)));
             p.line_segment([Pos2::new(ax+2.0, ay+10.0), Pos2::new(ax+10.0, ay+2.0)], Stroke::new(2.0, Color32::BLACK));
         }
-        // Etichetta: testo gia' troncato al rescan (it.display), qui solo un layout per disegnarla.
-        // Prima si ricalcolava il troncamento a ogni frame: era quello che rendeva lento il passaggio del focus.
-        let text = it.display.clone();
+        // Etichetta su 1-2 righe, gia` avvolta al rescan (it.display).
+        // UN layout per riga, NIENTE ombra doppia: prima si disegnava ogni testo 2 volte (ombra + testo),
+        // ed era meta` del costo del testo. Ora un solo disegno per riga.
         let ty = y + 8.0 + icon_side + 4.0;
-        let g2 = p.layout_no_wrap(text, font.clone(), Color32::WHITE);
-        let tx = x + (t - g2.size().x)/2.0;
-        // Colore etichetta adattivo: si calcola dallo sfondo vero sotto l'etichetta
-        // (immagine o wallpaper_color), non dal [colors] text che e` per menu/pannello.
-        let (fg, shadow) = wallpaper.label_colors(cfg, x, ty, t, 16.0, st.width, st.height);
-        p.text(Pos2::new(tx+1.0, ty+1.0), Align2::LEFT_TOP, g2.text(), font.clone(), shadow);
-        p.text(Pos2::new(tx, ty), Align2::LEFT_TOP, g2.text(), font.clone(), fg);
+        for (li, line) in it.display.iter().enumerate() {
+            let g = p.layout_no_wrap(line.clone(), font.clone(), Color32::WHITE);
+            let tx = x + (t - g.size().x)/2.0;
+            let yy = ty + li as f32 * 13.0;
+            p.text(Pos2::new(tx, yy), Align2::LEFT_TOP, g.text(), font.clone(), Color32::WHITE);
+        }
+        // Colore fisso bianco (label_color=white, niente luminanza): niente calcolo per etichetta.
         let _ = small;
     }
     // Menu contestuale: Apri / Apri come amministratore / Proprieta` / Chiudi.
