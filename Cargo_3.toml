@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/lumeju-common", "crates/lumeju-gfx", "crates/lumeju-panel", "crates/lumeju-confirm", "crates/lumeju-menu", "crates/lumeju-calendar", "crates/lumeju-tray", "crates/lumeju-start"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

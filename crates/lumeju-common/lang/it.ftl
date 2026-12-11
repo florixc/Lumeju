@@ -157,4 +157,3 @@ calendar-weekday-short-4 = gi
 calendar-weekday-short-5 = ve
 calendar-weekday-short-6 = sa
 calendar-weekday-short-7 = do
-panel-window-new-window = Nuova finestra

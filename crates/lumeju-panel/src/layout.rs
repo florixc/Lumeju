@@ -18,20 +18,16 @@ pub enum Target {
     Window(usize),
     Clock,
     ShowDesktop,
-    Tray(usize),
 }
 
 pub struct Layout {
     pub start: Rect,
     pub apps: Vec<Rect>,
-    pub tray: Vec<Rect>,
     pub clock: Rect,
     pub show_desktop: Option<Rect>,
 }
 
-pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> Layout { compute_tray(cfg, width, height, n_windows, 0) }
-
-pub fn compute_tray(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize, n_tray: usize) -> Layout {
+pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> Layout {
     let bar = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
     let h = height;
 
@@ -41,13 +37,11 @@ pub fn compute_tray(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize
         .show_desktop
         .then(|| Rect::from_min_size(Pos2::new(bar.right() - h, bar.top()), vec2(h, h)));
     let right_edge = show_desktop.map_or(bar.right(), |r| r.left());
-    let tray_w = n_tray as f32 * h;
-    let tray_right = right_edge - CLOCK_W;
-    let tray_left = (tray_right - tray_w).max(0.0);
-    let clock = Rect::from_min_max(Pos2::new(tray_right, bar.top()), Pos2::new(right_edge, bar.bottom()));
-    let mut tray = Vec::new();
-    for i in 0..n_tray { tray.push(Rect::from_min_size(Pos2::new(tray_left + i as f32 * h, bar.top()), vec2(h, h))); }
-    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(tray_left, bar.bottom()));
+    let clock = Rect::from_min_max(
+        Pos2::new(right_edge - CLOCK_W, bar.top()),
+        Pos2::new(right_edge, bar.bottom()),
+    );
+    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(clock.left(), bar.bottom()));
 
     let mut apps = Vec::with_capacity(n_windows);
     if n_windows > 0 {
@@ -66,7 +60,7 @@ pub fn compute_tray(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize
             apps.push(Rect::from_min_size(Pos2::new(x0 + i as f32 * btn_w, area.top()), vec2(btn_w, h)));
         }
     }
-    Layout { start, apps, tray, clock, show_desktop }
+    Layout { start, apps, clock, show_desktop }
 }
 
 impl Layout {
@@ -82,7 +76,6 @@ impl Layout {
         if self.clock.contains(p) {
             return Some(Target::Clock);
         }
-        if let Some(i) = self.tray.iter().position(|r| r.contains(p)) { return Some(Target::Tray(i)); }
         self.apps.iter().position(|r| r.contains(p)).map(Target::Window)
     }
 }

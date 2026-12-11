@@ -15,9 +15,6 @@ pub struct WindowView {
     pub minimized: bool,
 }
 
-/// Una voce della tray (da lumeju-tray).
-pub struct TrayView { pub id: String, pub icon: String, pub tooltip: String, }
-
 /// Testo dell'orologio, già formattato.
 pub struct ClockText {
     pub time: String,
@@ -57,7 +54,6 @@ pub fn draw(
     cfg: &PanelConfig,
     layout: &Layout,
     windows: &[WindowView],
-    tray: &[TrayView],
     icons: &mut IconLoader,
     hover: Option<Target>,
     clock: &ClockText,
@@ -132,16 +128,6 @@ pub fn draw(
         // finestra aperta, con testo: segmento lungo in basso
         let seg = Rect::from_min_max(Pos2::new(r.left() + 6.0, r.bottom() - 3.0), Pos2::new(r.right() - 6.0, r.bottom()));
         p.rect_filled(seg, 0.0, col(pal.indicator));
-    }
-
-    // --- tray: a sinistra dell'orologio ---
-    for (i, (r, tv)) in layout.tray.iter().zip(tray).enumerate() {
-        if hover == Some(Target::Tray(i)) { p.rect_filled(*r, 0.0, col(pal.button_hover)); }
-        let drawn = if tv.icon.contains('/') { false } else { icon(ui, icons, &tv.icon, *r, icon_side, scale) };
-        if !drawn {
-            let initial = tv.tooltip.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-            p.text(r.center(), Align2::CENTER_CENTER, initial, FontId::proportional(icon_side * 0.55), col(pal.text));
-        }
     }
 
     // --- orologio: due righe, ora e data ---
