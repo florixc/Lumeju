@@ -594,7 +594,7 @@ pub fn resolve_wallpaper(wallpaper: &str) -> Option<PathBuf> {
     if w.starts_with('/') || w.starts_with("~/") { let p = expand_tilde(w); return p.is_file().then_some(p); }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
-    for base in [data.join("lumeju/wallpapers"), data.join("backgrounds"), home.join("Immagini"), config_dir().join("wallpapers")] {
+    for base in [data.join("lumeju/wallpapers"), data.join("wallpapers"), data.join("backgrounds"), home.join("Immagini"), config_dir().join("wallpapers")] {
         let p = base.join(w);
         if p.is_file() { return Some(p); }
     }

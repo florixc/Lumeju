@@ -1,0 +1,1 @@
+Lumeju 0.9.10.9 - resolve_wallpaper: cerca anche in ~/.local/share/wallpapers/ (dove l'utente aveva messo il file).
