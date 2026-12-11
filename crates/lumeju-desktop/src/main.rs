@@ -42,7 +42,7 @@ fn main() {
     let canvas = Canvas::new(&gpu, first_surface);
     let icons = IconLoader::new(&cfg.icons);
     let wallpaper = WallpaperLoader::new();
-    let mut app = App { registry_state: RegistryState::new(&globals), output_state: OutputState::new(&globals, &qh), seat_state: SeatState::new(&globals, &qh), shm, cfg, st, layer, gpu, canvas, icons, wallpaper, width: 800, height: 600, scale: 1, configured: false, exit: false, pointer: None };
+    let mut app = App { registry_state: RegistryState::new(&globals), output_state: OutputState::new(&globals, &qh), seat_state: SeatState::new(&globals, &qh), shm, cfg, st, layer, gpu, canvas, icons, wallpaper, width: 800, height: 600, scale: 1, configured: false, exit: false, pointer: None, last_redraw: std::time::Instant::now() - std::time::Duration::from_millis(100) };
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue).insert(handle.clone()).expect("sorgente Wayland");
@@ -54,17 +54,35 @@ fn main() {
 struct App {
     registry_state: RegistryState, output_state: OutputState, seat_state: SeatState, shm: Shm,
     cfg: DesktopConfig, st: State, layer: LayerSurface, gpu: Gpu, canvas: Canvas, icons: IconLoader, wallpaper: WallpaperLoader,
-    width: u32, height: u32, scale: i32, configured: bool, exit: bool, pointer: Option<wl_pointer::WlPointer>,
+    width: u32, height: u32, scale: i32, configured: bool, exit: bool, pointer: Option<wl_pointer::WlPointer>, last_redraw: std::time::Instant,
 }
 impl App {
     fn redraw(&mut self) {
         if !self.configured { return; }
+        // Throttle a max ~30 fps: pcmanfm non ridisegna piu' veloce dello schermo.
+        // Prima ogni evento di mouse faceva un frame intero 1920x1080 in software: da li` gli scatti.
+        // Se arriva un altro redraw entro 33ms, lo si salta: il prossimo evento lo fara` dopo.
+        // Il drag resta fluido perche' 30 fps bastano a seguire il mouse.
+        let now = std::time::Instant::now();
+        if now.duration_since(self.last_redraw).as_millis() < 33 { return; }
+        self.last_redraw = now;
         let scale = self.scale;
         self.layer.wl_surface().set_buffer_scale(scale);
         let (st, cfg, icons, wallpaper) = (&self.st, &self.cfg, &mut self.icons, &mut self.wallpaper);
         self.canvas.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| { ui::draw(ui, st, cfg, icons, wallpaper, scale as f32); });
     }
-    fn apply(&mut self, o: Outcome) { if o == Outcome::Redraw { self.redraw(); } if o == Outcome::Close { self.exit = true; } }
+    fn redraw_force(&mut self) {
+        // Salta il throttle per l'ultimo frame (rilascio drag / chiusura menu): deve vedersi subito.
+        self.last_redraw = std::time::Instant::now() - std::time::Duration::from_millis(100);
+        self.redraw();
+    }
+    fn apply(&mut self, o: Outcome) {
+        if o == Outcome::Redraw {
+            // Se non stiamo piu' trascinando, il frame e' quello finale: forzalo, non throttlarlo.
+            if self.st.dragging.is_none() { self.redraw_force(); } else { self.redraw(); }
+        }
+        if o == Outcome::Close { self.exit = true; }
+    }
 }
 impl CompositorHandler for App {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, f: i32) { self.scale = f.max(1); self.redraw(); }
