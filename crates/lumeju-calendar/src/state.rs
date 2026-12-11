@@ -23,6 +23,8 @@ pub enum Key {
     PageUp,
     PageDown,
     Home,
+    Enter,
+    Backspace,
     Other,
 }
 
@@ -37,6 +39,8 @@ pub enum Target {
     Day(usize),
     /// Mese (1-12) nella vista annuale.
     Month(u32),
+    /// L'anno nella vista annuale: cliccandolo si può scrivere.
+    YearTitle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +69,8 @@ pub struct State {
     pub month_width: u32,
     pub year_width: u32,
     pub hover: Option<Target>,
+    /// Anno in corso di scrittura (vista annuale): `Some` = campo attivo, anche se vuoto.
+    pub editing: Option<String>,
     pub month_lay: MonthLayout,
     pub year_lay: YearLayout,
     rules: Vec<RuleDef>,
@@ -95,6 +101,7 @@ impl State {
             month_width,
             year_width,
             hover: None,
+            editing: None,
             month_lay: MonthLayout::new(w as f32, h as f32),
             year_lay: YearLayout::new(year_width as f32, 900.0, 2),
             rules,
@@ -204,13 +211,63 @@ impl State {
             }
         }
         self.hover = None;
+        self.editing = None;
         Outcome::ViewChanged
+    }
+
+    // ---- anno scrivibile ----
+
+    /// Invio nel campo dell'anno: va a quell'anno se è valido (1-9999), altrimenti annulla.
+    fn commit_year(&mut self) -> Outcome {
+        let buf = self.editing.take().unwrap_or_default();
+        if let Ok(y) = buf.parse::<i32>() {
+            if (1..=9999).contains(&y) {
+                self.year = y;
+                self.refresh();
+                let (w, h) = self.year_lay.size;
+                self.relayout(w, h);
+            }
+        }
+        Outcome::Redraw
+    }
+
+    /// Testo digitato: nella vista annuale le cifre scrivono l'anno (anche senza aver cliccato).
+    pub fn text(&mut self, s: &str) -> Outcome {
+        let digits: String = s.chars().filter(char::is_ascii_digit).collect();
+        if digits.is_empty() || self.view != View::Year {
+            return Outcome::None;
+        }
+        let buf = self.editing.get_or_insert_with(String::new);
+        for c in digits.chars() {
+            if buf.len() < 4 {
+                buf.push(c);
+            }
+        }
+        Outcome::Redraw
     }
 
     // ---- tastiera ----
 
     pub fn key(&mut self, key: Key) -> Outcome {
+        if self.editing.is_some() {
+            // mentre si scrive l'anno: Esc annulla (non chiude), Invio conferma
+            return match key {
+                Key::Escape => {
+                    self.editing = None;
+                    Outcome::Redraw
+                }
+                Key::Enter => self.commit_year(),
+                Key::Backspace => {
+                    if let Some(b) = &mut self.editing {
+                        b.pop();
+                    }
+                    Outcome::Redraw
+                }
+                _ => Outcome::None,
+            };
+        }
         match key {
+            Key::Enter | Key::Backspace => Outcome::None,
             Key::Escape => Outcome::Close,
             Key::Left | Key::Up | Key::PageUp => self.step(-1),
             Key::Right | Key::Down | Key::PageDown => self.step(1),
@@ -243,6 +300,8 @@ impl State {
                 let l = &self.year_lay;
                 if l.header.close.contains(px, py) {
                     Some(Target::Close)
+                } else if l.title.contains(px, py) {
+                    Some(Target::YearTitle)
                 } else if l.prev.contains(px, py) {
                     Some(Target::Prev)
                 } else if l.next.contains(px, py) {
@@ -273,8 +332,14 @@ impl State {
     }
 
     pub fn press(&mut self, px: f32, py: f32) -> Outcome {
-        self.press = self.target_at(px, py);
-        Outcome::None
+        let t = self.target_at(px, py);
+        // un clic fuori dal campo dell'anno annulla la scrittura
+        let cancelled = self.editing.is_some() && t != Some(Target::YearTitle);
+        if cancelled {
+            self.editing = None;
+        }
+        self.press = t;
+        if cancelled { Outcome::Redraw } else { Outcome::None }
     }
 
     /// Il clic si completa al rilascio, se è sullo stesso elemento della pressione.
@@ -303,6 +368,12 @@ impl State {
             Target::Next => self.step(1),
             Target::Toggle => self.toggle(),
             Target::TodayBtn => self.go_today(),
+            Target::YearTitle => {
+                if self.editing.is_none() {
+                    self.editing = Some(String::new());
+                }
+                Outcome::Redraw
+            }
             Target::Day(i) => {
                 let Some(&d) = self.grid.get(i) else { return Outcome::None };
                 self.selected = d;
@@ -521,5 +592,105 @@ mod tests {
         let st = state();
         assert!(st.estimate_list_lines(880.0) >= 1);
         assert!(st.estimate_list_lines(300.0) > st.estimate_list_lines(900.0));
+    }
+
+    fn year_state() -> State {
+        let mut st = state();
+        st.toggle();
+        st.relayout(880.0, 1000.0);
+        st
+    }
+
+    fn type_year(st: &mut State, digits: &str) {
+        st.text(digits);
+    }
+
+    #[test]
+    fn clicking_the_year_lets_you_type_and_enter_goes_there() {
+        let mut st = year_state();
+        let t = center(st.year_lay.title);
+        click(&mut st, t);
+        assert_eq!(st.editing.as_deref(), Some(""));
+        type_year(&mut st, "2030");
+        assert_eq!(st.editing.as_deref(), Some("2030"));
+        assert!(matches!(st.key(Key::Enter), Outcome::Redraw));
+        assert_eq!((st.year, st.editing.clone()), (2030, None));
+        assert!(st.year_specials().iter().all(|h| h.date.y == 2030));
+        assert_eq!(st.year_specials().len(), 4);
+    }
+
+    #[test]
+    fn year_field_limits_and_editing_keys() {
+        let mut st = year_state();
+        type_year(&mut st, "20x2a6789");
+        assert_eq!(st.editing.as_deref(), Some("2026"), "solo cifre, al massimo quattro");
+        st.key(Key::Backspace);
+        st.key(Key::Backspace);
+        assert_eq!(st.editing.as_deref(), Some("20"));
+        // le frecce non cambiano anno mentre si scrive
+        assert!(matches!(st.key(Key::Right), Outcome::None));
+        assert_eq!(st.year, 2026);
+    }
+
+    #[test]
+    fn escape_cancels_the_edit_without_closing() {
+        let mut st = year_state();
+        type_year(&mut st, "19");
+        assert!(matches!(st.key(Key::Escape), Outcome::Redraw));
+        assert_eq!((st.editing.clone(), st.year), (None, 2026));
+        // senza campo attivo, Esc chiude come prima
+        assert!(matches!(st.key(Key::Escape), Outcome::Close));
+    }
+
+    #[test]
+    fn invalid_or_empty_year_is_ignored() {
+        for typed in ["", "0", "0000"] {
+            let mut st = year_state();
+            let t = center(st.year_lay.title);
+            click(&mut st, t);
+            type_year(&mut st, typed);
+            st.key(Key::Enter);
+            assert_eq!((st.year, st.editing.clone()), (2026, None), "{typed:?}");
+        }
+        let mut st = year_state();
+        type_year(&mut st, "9999");
+        st.key(Key::Enter);
+        assert_eq!(st.year, 9999);
+        // anche ai margini niente panico
+        st.key(Key::Right);
+        assert_eq!(st.year, 9999);
+        let mut st = year_state();
+        type_year(&mut st, "1");
+        st.key(Key::Enter);
+        assert_eq!(st.year, 1);
+        st.key(Key::Left);
+        assert_eq!(st.year, 1);
+    }
+
+    #[test]
+    fn clicking_elsewhere_cancels_the_edit() {
+        let mut st = year_state();
+        type_year(&mut st, "2031");
+        let next = center(st.year_lay.next);
+        click(&mut st, next);
+        assert_eq!(st.editing, None);
+        assert_eq!(st.year, 2027, "il clic su > fa il suo lavoro, senza prendere l'anno scritto");
+    }
+
+    #[test]
+    fn digits_do_nothing_in_month_view() {
+        let mut st = state();
+        assert!(matches!(st.text("2030"), Outcome::None));
+        assert_eq!(st.editing, None);
+        assert!(matches!(st.key(Key::Enter), Outcome::None));
+    }
+
+    #[test]
+    fn leaving_the_year_view_drops_the_edit() {
+        let mut st = year_state();
+        type_year(&mut st, "20");
+        let t = center(st.year_lay.toggle);
+        click(&mut st, t);
+        assert_eq!((st.view, st.editing.clone()), (View::Month, None));
     }
 }

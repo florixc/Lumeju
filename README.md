@@ -77,7 +77,8 @@ destra, a filo del bordo, sopra la barra. Si chiude con Esc, con la X o se perde
 - Vista annuale: 12 mesi che si adattano allo spazio (le colonne si scelgono da sole, come in una
   pagina web) e l'elenco delle festività dell'anno. Un clic su un mese lo apre.
 - Il passaggio mese/anno è un pulsante con icona del tema (`icon_year`, `icon_month`).
-- Navigazione: frecce, rotellina, PagSu/PagGiù, Home = oggi.
+- Navigazione: frecce, rotellina, PagSu/PagGiù, Home = oggi. Nella vista annuale l'anno si può
+  scrivere: clic sull'anno (o semplicemente digitando le cifre), Invio per andarci, Esc per annullare.
 - Le ricorrenze si scelgono per nazione (`[calendar] country`, in lumeju-common.conf o in
   lumeju-calendar.conf), non per lingua. Ogni nazione è un file `<codice>.conf` in
   `~/.config/lumeju/calendars/` (poi `~/.local/share/lumeju/calendars/` e `XDG_DATA_DIRS`);

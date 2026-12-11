@@ -284,6 +284,40 @@ fn draw_month_view(ui: &egui::Ui, st: &State, cfg: &CalendarConfig, tr: &Transla
     text_button(p, l.today, st.hover == Some(Target::TodayBtn), &tr.tr("calendar-today"), pal);
 }
 
+/// L'anno nella riga di navigazione: testo che si evidenzia al passaggio del mouse; dopo un clic
+/// (o digitando una cifra) diventa un campo con il cursore. Con il campo vuoto l'anno attuale
+/// resta visibile, in grigio, e la prima cifra lo sostituisce.
+fn draw_year_title(p: &Painter, st: &State, pal: &Palette) {
+    let r = rect(st.year_lay.title);
+    let font = FontId::proportional(24.0);
+    let center = r.center();
+    match &st.editing {
+        Some(buf) => {
+            p.rect_filled(r, 0.0, col(pal.button_open));
+            p.rect_stroke(r, 0.0, Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+            let caret = |x: f32| {
+                p.line_segment([Pos2::new(x, r.top() + 7.0), Pos2::new(x, r.bottom() - 7.0)], Stroke::new(1.5, col(pal.text)));
+            };
+            if buf.is_empty() {
+                let year = st.year.to_string();
+                let tw = text_width(p, &font, &year);
+                p.text(center, Align2::CENTER_CENTER, year, font, col(pal.disabled_text));
+                caret(center.x - tw / 2.0 - 2.0);
+            } else {
+                let tw = text_width(p, &font, buf);
+                p.text(center, Align2::CENTER_CENTER, buf, font, col(pal.text));
+                caret(center.x + tw / 2.0 + 2.0);
+            }
+        }
+        None => {
+            if st.hover == Some(Target::YearTitle) {
+                p.rect_filled(r, 0.0, col(pal.button_hover));
+            }
+            p.text(center, Align2::CENTER_CENTER, st.year.to_string(), font, col(pal.text));
+        }
+    }
+}
+
 fn draw_year_view(ui: &egui::Ui, st: &State, cfg: &CalendarConfig, tr: &Translator, icons: &mut IconLoader, scale: f32) {
     let p = ui.painter();
     let pal = &cfg.colors;
@@ -293,7 +327,7 @@ fn draw_year_view(ui: &egui::Ui, st: &State, cfg: &CalendarConfig, tr: &Translat
 
     // riga di navigazione: < 2026 >  [icona mese]
     arrow_button(p, l.prev, st.hover == Some(Target::Prev), false, pal);
-    p.text(rect(l.title).center(), Align2::CENTER_CENTER, st.year.to_string(), FontId::proportional(24.0), col(pal.text));
+    draw_year_title(p, st, pal);
     arrow_button(p, l.next, st.hover == Some(Target::Next), true, pal);
     icon_button(
         ui,

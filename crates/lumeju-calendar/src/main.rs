@@ -248,10 +248,22 @@ impl App {
             Key::PageDown
         } else if k == Keysym::Home {
             Key::Home
+        } else if k == Keysym::Return || k == Keysym::KP_Enter {
+            Key::Enter
+        } else if k == Keysym::BackSpace {
+            Key::Backspace
         } else {
             Key::Other
         };
-        let outcome = self.st.key(key);
+        let outcome = if key != Key::Other {
+            self.st.key(key)
+        } else {
+            // testo digitato: nella vista annuale le cifre scrivono l'anno
+            match event.utf8 {
+                Some(t) => self.st.text(&t),
+                None => Outcome::None,
+            }
+        };
         self.apply(outcome);
     }
 }
