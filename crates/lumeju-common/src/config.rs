@@ -119,6 +119,20 @@ impl Default for LanguageSettings {
     }
 }
 
+/// Sezione [menu]: il menu applicazioni è un programma esterno, scelto da qui.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct MenuSettings {
+    /// Comando lanciato dal clic sinistro su Start (es. "fuzzel"). Vuoto = nessuna azione.
+    pub command: String,
+}
+
+impl Default for MenuSettings {
+    fn default() -> Self {
+        MenuSettings { command: "fuzzel".into() }
+    }
+}
+
 /// Sezione [launcher]: il pulsante Start.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -167,6 +181,7 @@ pub struct PanelConfig {
     pub icons: IconSettings,
     pub language: LanguageSettings,
     pub launcher: LauncherSettings,
+    pub menu: MenuSettings,
     pub panel: PanelSettings,
 }
 
@@ -224,6 +239,7 @@ mod tests {
         assert_eq!(c.icons.extra_dirs, vec!["~/x".to_string()]);
         assert_eq!(c.launcher.icon, "foo");
         assert!(!c.panel.show_desktop);
+        assert_eq!(c.menu.command, "fuzzel");
         assert_eq!(c.panel.show_desktop_icon, "lumeju-show-desktop");
     }
 

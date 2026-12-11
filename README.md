@@ -2,7 +2,7 @@
 
 Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
 
-## Stato (v0.3)
+## Stato (v0.4)
 
 `lumeju-panel`: barra in basso con wlr-layer-shell, disegnata con egui su wgpu.
 - Legge `~/.config/lumeju/lumeju-common.conf` e poi `lumeju-panel.conf` (l'ultimo vince).
@@ -15,8 +15,28 @@ Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
 - Clic su Mostra desktop: riduce tutte le finestre; un secondo clic le ripristina.
 - Orologio su due righe, aggiornato all'inizio di ogni minuto.
 - Testi tradotti (Fluent), vedi sotto.
-- Non ancora: menu Start (sinistro e destro), app fissate, raggruppamento, tray,
-  ricarica a caldo dei .conf.
+- Clic sinistro su Start: lancia il programma scelto in `[menu] command` (es. `fuzzel`);
+  un secondo clic lo chiude. Il menu è un processo esterno e separato dalla barra.
+- Ricarica della configurazione: `pkill -USR1 lumeju-panel` (colori, altezza, allineamento,
+  icone, lingua, comando del menu), senza riavviare la barra.
+- Non ancora: menu speciale (tasto destro su Start), app fissate, raggruppamento, tray.
+
+## Menu esterno (fuzzel) e azioni di sessione
+
+    sudo apt install fuzzel zenity
+    mkdir -p ~/.config/fuzzel ~/.local/share/applications
+    cp esempi/fuzzel/fuzzel.ini ~/.config/fuzzel/
+    cp esempi/applications/*.desktop ~/.local/share/applications/
+
+In `lumeju-panel.conf`: `[menu]` con `command = "fuzzel"`. Per cambiare menu basta cambiare
+quella riga e inviare SIGUSR1. Le voci Spegni / Riavvia / Termina sessione sono file `.desktop`
+che chiedono conferma con zenity e poi eseguono `loginctl poweroff`, `loginctl reboot`
+o `labwc --exit` (funzionano sia con systemd sia con elogind).
+
+## labwc: Bloc Num sempre attivo
+
+`esempi/labwc/rc.xml` contiene `<keyboard><numlock>on</numlock>` e `<dropShadows>no`.
+Se hai già un `~/.config/labwc/rc.xml`, aggiungi solo quelle righe.
 
 ## Traduzioni
 

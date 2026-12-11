@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Riavvia
+Name[en]=Restart
+Comment=Riavviare il computer?
+Exec=sh -c "zenity --question --title='Riavvia' --text='Riavviare il computer?' --ok-label='Riavvia' --cancel-label='Annulla' && loginctl reboot"
+Icon=system-reboot
+Terminal=false
+Categories=System;
+Keywords=riavvia;reboot;restart;

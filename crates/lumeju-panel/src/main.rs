@@ -31,6 +31,7 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
+            signals::{Signal, Signals},
             timer::{TimeoutAction, Timer},
             EventLoop,
         },
@@ -74,6 +75,10 @@ fn until_next_minute() -> Duration {
 }
 
 fn main() {
+    // SIGUSR1 = "rileggi la configurazione". Va bloccato PRIMA di creare altri thread
+    // (la scheda grafica ne avvia), altrimenti il segnale potrebbe terminare il programma.
+    let sigusr1 = Signals::new(&[Signal::SIGUSR1]).expect("segnale SIGUSR1");
+
     let cfg = config::load_panel();
     let height = cfg.panel.height;
     let tr = Translator::load(&cfg.language);
@@ -132,6 +137,7 @@ fn main() {
         hover: None,
         menu: None,
         desktop_hidden: None,
+        start_child: None,
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
@@ -139,6 +145,10 @@ fn main() {
     WaylandSource::new(conn.clone(), event_queue)
         .insert(handle.clone())
         .expect("sorgente Wayland");
+    // pkill -USR1 lumeju-panel: rilegge i file .conf senza riavviare la barra.
+    handle
+        .insert_source(sigusr1, |_, _, app| app.reload())
+        .expect("sorgente SIGUSR1");
     // Orologio: ridisegna all'inizio di ogni minuto, mai di più.
     handle
         .insert_source(Timer::from_duration(until_next_minute()), |_, _, app| {
@@ -185,6 +195,8 @@ struct App {
     menu: Option<Menu>,
     /// Finestre ridotte a icona da "Mostra desktop", da ripristinare al clic successivo.
     desktop_hidden: Option<Vec<ZwlrForeignToplevelHandleV1>>,
+    /// Il menu applicazioni (programma esterno) se è in esecuzione.
+    start_child: Option<std::process::Child>,
 }
 
 impl App {
@@ -265,9 +277,47 @@ impl App {
                 }
             }
             Target::ShowDesktop => self.toggle_show_desktop(),
-            // Ancora da fare: menu Start, calendario.
-            Target::Start | Target::Clock => {}
+            Target::Start => self.toggle_start_menu(),
+            // Ancora da fare: calendario.
+            Target::Clock => {}
         }
+    }
+
+    /// Il menu è un programma esterno (`[menu] command`): il pannello lo lancia e basta.
+    /// Se è già aperto, un nuovo clic su Start lo chiude, come in Windows.
+    fn toggle_start_menu(&mut self) {
+        if let Some(child) = &mut self.start_child {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                self.start_child = None;
+                return;
+            }
+        }
+        let cmd = self.cfg.menu.command.trim();
+        if cmd.is_empty() {
+            return;
+        }
+        // `exec` fa sì che il processo sia direttamente il menu e non la shell.
+        match std::process::Command::new("sh").arg("-c").arg(format!("exec {cmd}")).spawn() {
+            Ok(child) => self.start_child = Some(child),
+            Err(e) => eprintln!("lumeju-panel: impossibile avviare il menu '{cmd}': {e}"),
+        }
+    }
+
+    /// Rilegge la configurazione (su SIGUSR1) e la applica subito.
+    fn reload(&mut self) {
+        let new = config::load_panel();
+        if new.panel.height != self.cfg.panel.height {
+            self.layer.set_size(0, new.panel.height);
+            self.layer.set_exclusive_zone(new.panel.height as i32);
+            self.layer.commit();
+            self.height = new.panel.height;
+        }
+        self.icons = IconLoader::new(&new.icons);
+        self.tr = Translator::load(&new.language);
+        self.cfg = new;
+        self.redraw();
     }
 
     /// Riduce a icona tutte le finestre visibili; al clic successivo le ripristina.

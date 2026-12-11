@@ -173,8 +173,8 @@ impl Canvas {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             other => {
                 eprintln!("lumeju-panel: fotogramma non disponibile: {other:?}");
-                for id in &textures_delta.free {
-                    self.egui_renderer.free_texture(id);
+                for id in std::mem::take(&mut textures_delta.free) {
+                    self.egui_renderer.free_texture(&id);
                 }
                 return;
             }
@@ -210,8 +210,9 @@ impl Canvas {
         }
         gpu.queue.submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
         gpu.queue.present(frame);
-        for id in &textures_delta.free {
-            self.egui_renderer.free_texture(id);
+        // Anche `free` va svuotato (egui lo verifica quando l'oggetto viene distrutto).
+        for id in std::mem::take(&mut textures_delta.free) {
+            self.egui_renderer.free_texture(&id);
         }
     }
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spegni
+Name[en]=Shut down
+Comment=Spegnere il computer?
+Exec=sh -c "zenity --question --title='Spegni' --text='Spegnere il computer?' --ok-label='Spegni' --cancel-label='Annulla' && loginctl poweroff"
+Icon=system-shutdown
+Terminal=false
+Categories=System;
+Keywords=spegni;arresta;shutdown;poweroff;

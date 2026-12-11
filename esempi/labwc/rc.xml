@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- ~/.config/labwc/rc.xml : solo le opzioni che lumeju usa. Le altre restano ai valori
+     predefiniti di labwc. Controlla i nomi con `man labwc-config`. -->
+<labwc_config>
+  <keyboard>
+    <!-- Bloc Num sempre attivo all'avvio -->
+    <numlock>on</numlock>
+    <default />
+  </keyboard>
+  <theme>
+    <!-- niente ombre sotto le finestre -->
+    <dropShadows>no</dropShadows>
+  </theme>
+</labwc_config>
