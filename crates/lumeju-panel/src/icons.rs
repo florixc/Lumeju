@@ -9,12 +9,18 @@ use resvg::{tiny_skia, usvg};
 pub struct IconLoader {
     theme: String,
     extra_dirs: Vec<PathBuf>,
-    /// Texture per contesto egui: ogni `Canvas` (barra, popup, pannello rapido) ha il
-    /// suo `egui::Context`, e un `TextureHandle` creato in un contesto non è valido
-    /// in un altro. Prima si riusava la stessa cache per tutti: alla seconda apertura
-    /// del pannello rapido le icone sparivano (handle del primo popup, morto).
-    /// Chiave esterna = indirizzo del `Context`, interna = (nome, px).
-    textures: HashMap<usize, HashMap<(String, u32), Option<egui::TextureHandle>>>,
+    /// SOLO l'immagine rasterizzata (CPU), mai l'handle GPU.
+    /// Perché il fix precedente non bastava: un `TextureHandle` appartiene al
+    /// `Context` (e al `Renderer`) del `Canvas` che l'ha creato. Il panel ha 3 Canvas
+    /// (barra, menu, pannello rapido). La cache per-indirizzo del Context falliva lo
+    /// stesso: quando un popup viene distrutto, il Context nuovo riusa spesso lo
+    /// stesso indirizzo di memoria del vecchio, e la cache credeva fosse lo stesso
+    /// contesto, riusando un handle morto -> icone sparite (bluetooth e altre).
+    /// Ora: a ogni `texture()` si crea un handle FRESCO in quel Context
+    /// (`load_texture`), usato per quel fotogramma e poi distrutto. La
+    /// rasterizzazione (cara) resta in cache, il caricamento GPU è rifatto
+    /// ogni volta ma è piccolo.
+    images: HashMap<(String, u32), Option<egui::ColorImage>>,
     app_icon_names: HashMap<String, Option<String>>,
 }
 
@@ -23,7 +29,7 @@ impl IconLoader {
         IconLoader {
             theme: cfg.theme.clone(),
             extra_dirs: cfg.extra_dirs.iter().map(|d| expand_tilde(d)).collect(),
-            textures: HashMap::new(),
+            images: HashMap::new(),
             app_icon_names: HashMap::new(),
         }
     }
@@ -51,19 +57,19 @@ impl IconLoader {
         None
     }
 
-    /// Icona pronta da disegnare, rasterizzata a `px` pixel fisici. Vale `None` se non esiste.
+    /// Icona pronta da disegnare. Ogni chiamata crea un handle fresco in `ctx`:
+    /// NON si riusa mai un handle vecchio. Vale `None` se l'icona non esiste.
     pub fn texture(&mut self, ctx: &egui::Context, name: &str, px: u32) -> Option<egui::TextureHandle> {
-        let ctx_id = ctx as *const egui::Context as usize;
         let key = (name.to_string(), px);
-        if let Some(t) = self.textures.get(&ctx_id).and_then(|m| m.get(&key)) {
-            return t.clone();
-        }
-        let tex = self
-            .find_file(name, px)
-            .and_then(|p| rasterize(&p, px))
-            .map(|img| ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR));
-        self.textures.entry(ctx_id).or_default().insert(key, tex.clone());
-        tex
+        let img = match self.images.get(&key) {
+            Some(cached) => cached.clone(),
+            None => {
+                let img = self.find_file(name, px).and_then(|p| rasterize(&p, px));
+                self.images.insert(key, img.clone());
+                img
+            }
+        }?;
+        Some(ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR))
     }
 
     /// Nome dell'icona di una finestra, dal suo app_id: prima il file .desktop, poi l'app_id stesso.

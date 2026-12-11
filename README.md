@@ -75,7 +75,7 @@ Bloc Num sempre attivo all'avvio di labwc: rimandato.
     cargo test --workspace
 
 
-## Correzioni v0.9.5
+## Correzioni v0.9.6
 
 - **Calendario nel pannello**: clic sinistro sull'orologio = apri/chiudi (toggle).
   Si lancia `lumeju-calendar --stay` (da `[calendar] command`): resta aperto anche se
@@ -93,3 +93,14 @@ Bloc Num sempre attivo all'avvio di labwc: rimandato.
   senza bluetooth si piantava e a ogni apertura si accumulavano `sh + bluetoothctl + grep`.
   Ora ogni comando esterno ha timeout 2 s (`timeout -k 1 2`): se scade, la voce resta
   spenta / senza valore invece di accumulare processi.
+
+
+## Correzione v0.9.6 (icone pannello rapido, quella vera)
+
+- Il fix v0.9.5 (cache per-contesto) non bastava: quando un popup viene distrutto,
+  il `Context` nuovo riusa spesso lo stesso indirizzo di memoria del vecchio, e la
+  cache credeva fosse lo stesso contesto, riusando un handle GPU morto.
+- Ora `IconLoader` nel panel mette in cache solo l'immagine rasterizzata (CPU) e
+  crea un `TextureHandle` fresco a ogni `texture()`, nel `Context` di quel Canvas.
+  Le icone di bluetooth, wifi, volume, ecc. devono restare a ogni apertura.
+  Costa un caricamento GPU in più a fotogramma, ma le icone sono piccole.
