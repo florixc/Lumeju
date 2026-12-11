@@ -38,9 +38,13 @@ sistema)
     [ "$(id -u)" = 0 ] || { echo "serve sudo"; exit 1; }
     for b in lumeju-panel lumeju-confirm lumeju-menu lumeju-calendar lumeju-tray lumeju-start; do
         src="target/release/$b"; [ -x "$src" ] || src="./$b"
-        [ -x "$src" ] || { echo "non trovo $b (compila con: cargo build --release --workspace)"; exit 1; }
+        if [ ! -x "$src" ]; then echo "SALTO $b: non trovo $src (compila con: cargo build --release --workspace)"; continue; fi
         install -m 755 "$src" /usr/local/bin/
         echo "installato: /usr/local/bin/$b"
+    done
+    echo "--- verifica (le due somme devono essere uguali per i binari compilati) ---"
+    for b in lumeju-panel lumeju-tray; do
+        [ -x "target/release/$b" ] && md5sum "target/release/$b" "/usr/local/bin/$b" || true
     done
     install -m 755 sessione/lumeju-session /usr/local/bin/lumeju-session
     install -m 644 sessione/lumeju.desktop /usr/share/wayland-sessions/lumeju.desktop
