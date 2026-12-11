@@ -74,6 +74,33 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
         }
         let _ = small;
     }
+    // Drag: fantasma che segue il mouse + contorno sulla cella di destinazione.
+    // Prima non si disegnava niente durante il drag: l'icona restava ferma e poi saltava alla fine.
+    // Ora: l'icona originale resta al suo posto (sbiadita), il fantasma segue il mouse, la cella di arrivo e` contornata.
+    if let (Some(d), Some((mx,my))) = (st.dragging, st.drag_pos) {
+        if let Some(it) = st.items.get(d) {
+            // Cella di destinazione contornata (area prefissata, niente ricalcoli).
+            if let Some((cx,cy)) = st.drag_cell {
+                let (dx, dy, dt, _) = st.cell_rect(cx, cy);
+                p.rect_stroke(Rect::from_min_size(Pos2::new(dx, dy), vec2(dt, dt)), 4.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
+            }
+            // Fantasma: stessa icona, centrata sul mouse, leggermente trasparente.
+            let side = cfg.desktop.icon.max(16) as f32;
+            let center = Pos2::new(mx, my);
+            // Ombra leggera sotto il fantasma per staccarlo dallo sfondo.
+            if let Some(tex) = icons.texture(ui.ctx(), &it.icon, (side*scale).round().max(1.0) as u32) {
+                p.image(tex.id(), Rect::from_center_size(center, vec2(side, side)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_premultiplied(255,255,255,200));
+            }
+            // Etichetta del fantasma, 1a riga soltanto, per non coprire tutto.
+            if let Some(first) = it.display.first() {
+                let g = p.layout_no_wrap(first.clone(), font.clone(), Color32::WHITE);
+                let tx = mx - g.size().x/2.0;
+                let ty = my + side/2.0 + 2.0;
+                p.text(Pos2::new(tx+1.0, ty+1.0), Align2::LEFT_TOP, g.text(), font.clone(), Color32::BLACK);
+                p.text(Pos2::new(tx, ty), Align2::LEFT_TOP, g.text(), font.clone(), Color32::WHITE);
+            }
+        }
+    }
     // Menu contestuale: Apri / Apri come amministratore / Proprieta` / Chiudi.
     if let Some((idx, mx, my)) = st.ctx {
         let (rx, ry, rw, rh) = st.ctx_rect(mx, my);

@@ -14,7 +14,7 @@ pub struct State {
     pub cfg: DesktopConfig, pub dir: PathBuf, pub items: Vec<Item>, pub cols: u32, pub rows: u32,
     pub width: f32, pub height: f32, pub pointer: Option<(f32, f32)>, pub hover: Option<usize>,
     pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
-    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
+    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub drag_pos: Option<(f32, f32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
 }
 
 fn display_lines(name: &str) -> Vec<String> {
@@ -102,7 +102,7 @@ fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
-        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None };
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None, drag_pos: None };
         let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
@@ -200,12 +200,17 @@ impl State {
         // Prima ogni cambio di hover rifaceva un frame intero 1920x1080: da li` gli scatti.
         // Si ridisegna solo: drag (se cambia cella), clic (selezione), rilascio.
         if self.dragging.is_some() {
+            // Punto debole n.1 di prima: il fantasma non seguiva il mouse, si aggiornava solo a cambio cella.
+            // Ora drag_pos segue il mouse a ogni evento, cosi` il fantasma e` fluido.
+            // Il redraw pero` si fa solo se cambia cella OPPURE se il mouse si e` mosso di >2px: cosi` non si fanno 100 frame/s.
             let cell = self.cell_at_pos(x,y);
-            if cell == self.drag_cell { return Outcome::None; }
+            let moved = self.drag_pos.map(|(px,py)| (px-x).abs()>2.0 || (py-y).abs()>2.0).unwrap_or(true);
+            self.drag_pos = Some((x,y));
+            if cell == self.drag_cell && !moved { return Outcome::None; }
             self.drag_cell = cell; return Outcome::Redraw;
         }
         if let (Some(p), Some((px,py))) = (self.pressed, self.press_pos) {
-            if (px-x).abs()>5.0 || (py-y).abs()>5.0 { self.dragging=Some(p); self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }
+            if (px-x).abs()>5.0 || (py-y).abs()>5.0 { self.dragging=Some(p); self.drag_cell=self.cell_at_pos(x,y); self.drag_pos=Some((x,y)); return Outcome::Redraw; }
         }
         // Hover aggiornato in memoria, ma senza redraw: il focus visivo e` solo al clic (testo invertito).
         self.hover=self.item_at_pos(x,y);
@@ -241,6 +246,7 @@ impl State {
                     self.items[d].x=tx; self.items[d].y=ty; self.save();
                 }
             }
+            self.drag_pos=None;
             return Outcome::Redraw;
         }
         self.pressed=None; Outcome::None
