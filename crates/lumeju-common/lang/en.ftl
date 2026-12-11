@@ -43,3 +43,25 @@ quick-settings = Settings
 quick-state-on = On
 quick-state-off = Off
 quick-state-unavailable = Missing
+
+# --- Applications menu (lumeju-menu) ---
+menu-search-placeholder = Type to search...
+menu-no-results = No results
+menu-unavailable = Not available
+menu-ctx-launch = Launch
+menu-ctx-add-favorite = Add to favorites
+menu-ctx-remove-favorite = Remove from favorites
+menu-ctx-add-panel = Add to panel
+menu-ctx-add-desktop = Add to desktop
+menu-cat-accessories = Accessories
+menu-cat-development = Development
+menu-cat-education = Education
+menu-cat-games = Games
+menu-cat-graphics = Graphics
+menu-cat-internet = Internet
+menu-cat-multimedia = Multimedia
+menu-cat-office = Office
+menu-cat-science = Science
+menu-cat-settings = Settings
+menu-cat-system = System
+menu-cat-other = Other

@@ -1,0 +1,15 @@
+[package]
+name = "lumeju-menu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Menu applicazioni per labwc (Wayland, wlr-layer-shell): albero, ricerca, preferiti a griglia"
+
+[dependencies]
+lumeju-common = { path = "../lumeju-common" }
+lumeju-gfx = { path = "../lumeju-gfx" }
+# "xkbcommon" serve per la tastiera (testo digitato); "system" per wgpu (come nel pannello).
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system", "calloop", "xkbcommon"] }
+egui = { version = "0.38", features = ["default_fonts"] }
+freedesktop-icons = "0.4.0"
+resvg = { version = "0.50.0", default-features = false }

@@ -1,12 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Lumeju Log out
-Name[it]=Lumeju Disconnessione
-Comment=End the session (with confirmation)
-Comment[it]=Termina la sessione (con conferma)
-Exec=lumeju-confirm logout
+Name=Termina sessione
+Name[en]=Log out
+Exec=labwc --exit
 Icon=system-log-out
 Terminal=false
 Categories=System;
-Keywords=logout;exit;
-Keywords[it]=esci;disconnetti;disconnessione;termina sessione;

@@ -76,6 +76,13 @@ impl Action {
             Action::Shutdown => "shutdown",
         }
     }
+    fn command(self, cfg: &ConfirmConfig) -> String {
+        match self {
+            Action::Logout => cfg.session.logout_command.clone(),
+            Action::Reboot => cfg.session.reboot_command.clone(),
+            Action::Shutdown => cfg.session.shutdown_command.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -115,9 +122,8 @@ fn main() -> ExitCode {
         return ExitCode::from(64);
     };
     let cfg = config::load_confirm();
-    let command = cfg.command_for(action.name());
-    let seconds = cfg.seconds_for(action.name());
-    if seconds == 0 {
+    let command = action.command(&cfg);
+    if cfg.session.confirm_seconds == 0 {
         return run(&command);
     }
     let tr = Translator::load(&cfg.language);
@@ -150,13 +156,13 @@ fn main() -> ExitCode {
         canvas,
         scale: 1,
         configured: false,
-        seconds,
-        deadline: Instant::now() + Duration::from_secs(seconds as u64),
+        deadline: Instant::now() + Duration::from_secs(0),
         pointer: None,
         keyboard: None,
         hover: None,
         decision: None,
     };
+    app.deadline = Instant::now() + Duration::from_secs(app.cfg.session.confirm_seconds as u64);
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
@@ -199,8 +205,6 @@ struct App {
     canvas: Canvas,
     scale: i32,
     configured: bool,
-    /// Secondi di conto alla rovescia di questa azione.
-    seconds: u32,
     deadline: Instant,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -276,7 +280,7 @@ impl LayerShellHandler for App {
         if !self.configured {
             // Il conto parte quando la finestra compare, non quando parte il programma
             // (avviare la scheda grafica può richiedere un paio di secondi).
-            self.deadline = Instant::now() + Duration::from_secs(self.seconds as u64);
+            self.deadline = Instant::now() + Duration::from_secs(self.cfg.session.confirm_seconds as u64);
         }
         self.configured = true;
         self.redraw();
