@@ -47,6 +47,15 @@ fn field_score(t: &str, q: &str, fuzzy: bool) -> u32 {
     0
 }
 
+/// Come `field_score`, ma senza il punteggio per sottostringa (40): serve per
+/// commenti, keyword, generico ed eseguibile, dove `contains` è quasi sempre rumore
+/// (es. `fe` in `conferma`, `reference`, `preferences`). Nel nome invece la
+/// sottostringa resta valida (`pad` in `FeatherPad`).
+fn field_score_strict(t: &str, q: &str) -> u32 {
+    let s = field_score(t, q, false);
+    if s == 40 { 0 } else { s }
+}
+
 fn exec_name(exec: &str) -> String {
     let first = exec.split_whitespace().next().unwrap_or("");
     first.rsplit('/').next().unwrap_or("").to_string()
@@ -62,11 +71,14 @@ pub fn score(tokens: &[String], app: &App) -> Option<u32> {
     let keywords: Vec<String> = e.keywords.iter().map(|k| fold(k)).collect();
     let mut total = 0;
     for q in tokens {
-        let mut best = field_score(&name, q, true) * 10;
-        best = best.max(field_score(&generic, q, false) * 6);
-        best = best.max(keywords.iter().map(|k| field_score(k, q, false)).max().unwrap_or(0) * 5);
-        best = best.max(field_score(&exec, q, false) * 4);
-        best = best.max(field_score(&comment, q, false) * 2);
+        // Per token corti (<3 caratteri) niente fuzzy e niente sottostringa nemmeno
+        // nel nome: `fe` deve matchare solo inizio nome / inizio parola.
+        let name_score = if q.chars().count() < 3 { field_score_strict(&name, q) } else { field_score(&name, q, true) };
+        let mut best = name_score * 10;
+        best = best.max(field_score_strict(&generic, q) * 6);
+        best = best.max(keywords.iter().map(|k| field_score_strict(k, q)).max().unwrap_or(0) * 5);
+        best = best.max(field_score_strict(&exec, q) * 4);
+        best = best.max(field_score_strict(&comment, q) * 2);
         if best == 0 {
             return None;
         }
@@ -161,6 +173,19 @@ mod tests {
     fn fuzzy_subsequence_only_on_name() {
         assert_eq!(names(&sample(), "ffx"), vec!["Firefox"]);
         assert!(names(&sample(), "xx").is_empty());
+    }
+
+    #[test]
+    fn short_query_does_not_match_comment_substring() {
+        // Regressione: `fe` matchava `conferma` nei commenti di Lumeju Riavvio/Spegnimento,
+        // e ogni commento con `fe` dentro. Ora solo nome/generico in inizio parola.
+        let apps = vec![
+            app("FeatherPad", "", "featherpad", &[], ""),
+            app("Lumeju Riavvio", "", "lumeju-confirm reboot", &[], "Riavvia (con conferma)"),
+            app("Lumeju Spegnimento", "", "lumeju-confirm shutdown", &[], "Spegne (con conferma)"),
+            app("Scrivania", "", "pcmanfm-qt", &[], "Mostra la scrivania"),
+        ];
+        assert_eq!(names(&apps, "fe"), vec!["FeatherPad"]);
     }
 
     #[test]

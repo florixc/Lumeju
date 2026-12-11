@@ -77,6 +77,7 @@ fn anchors(view: View) -> Anchor {
 }
 
 fn main() {
+    let stay = std::env::args().any(|a| a == "--stay" || a == "--pin");
     let cfg = config::load_calendar();
     let tr = Translator::load(&cfg.language);
 
@@ -103,7 +104,13 @@ fn main() {
     layer.set_size(w, h);
     layer.set_margin(0, cfg.calendar.margin_x, cfg.calendar.margin_y, 0);
     layer.set_exclusive_zone(0);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+    // --stay: OnDemand, così le altre finestre restano usabili mentre il calendario
+    // è aperto; senza: Exclusive, come prima.
+    layer.set_keyboard_interactivity(if stay {
+        KeyboardInteractivity::OnDemand
+    } else {
+        KeyboardInteractivity::Exclusive
+    });
     layer.commit();
     // La prima dimensione vera arriva con la configure.
     st.relayout(w as f32, h.max(1) as f32);
@@ -134,6 +141,7 @@ fn main() {
         keyboard: None,
         pointer: None,
         kb_focus: false,
+        stay,
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
@@ -180,6 +188,8 @@ struct App {
     pointer: Option<wl_pointer::WlPointer>,
     /// Il calendario ha ricevuto il fuoco della tastiera almeno una volta.
     kb_focus: bool,
+    /// `--stay`: non chiudersi quando perde il fuoco.
+    stay: bool,
 }
 
 impl App {
@@ -351,7 +361,8 @@ impl KeyboardHandler for App {
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
         // Come il menu: se il fuoco passa altrove, il calendario si chiude.
-        if self.kb_focus {
+        // --stay: resta aperto, lo chiudono X / Esc / secondo clic sull'orologio.
+        if self.kb_focus && !self.stay {
             self.exit = true;
         }
     }

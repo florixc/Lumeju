@@ -9,7 +9,12 @@ use resvg::{tiny_skia, usvg};
 pub struct IconLoader {
     theme: String,
     extra_dirs: Vec<PathBuf>,
-    textures: HashMap<(String, u32), Option<egui::TextureHandle>>,
+    /// Texture per contesto egui: ogni `Canvas` (barra, popup, pannello rapido) ha il
+    /// suo `egui::Context`, e un `TextureHandle` creato in un contesto non è valido
+    /// in un altro. Prima si riusava la stessa cache per tutti: alla seconda apertura
+    /// del pannello rapido le icone sparivano (handle del primo popup, morto).
+    /// Chiave esterna = indirizzo del `Context`, interna = (nome, px).
+    textures: HashMap<usize, HashMap<(String, u32), Option<egui::TextureHandle>>>,
     app_icon_names: HashMap<String, Option<String>>,
 }
 
@@ -48,15 +53,16 @@ impl IconLoader {
 
     /// Icona pronta da disegnare, rasterizzata a `px` pixel fisici. Vale `None` se non esiste.
     pub fn texture(&mut self, ctx: &egui::Context, name: &str, px: u32) -> Option<egui::TextureHandle> {
+        let ctx_id = ctx as *const egui::Context as usize;
         let key = (name.to_string(), px);
-        if let Some(t) = self.textures.get(&key) {
+        if let Some(t) = self.textures.get(&ctx_id).and_then(|m| m.get(&key)) {
             return t.clone();
         }
         let tex = self
             .find_file(name, px)
             .and_then(|p| rasterize(&p, px))
             .map(|img| ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR));
-        self.textures.insert(key, tex.clone());
+        self.textures.entry(ctx_id).or_default().insert(key, tex.clone());
         tex
     }
 

@@ -208,6 +208,7 @@ pub struct PanelConfig {
     pub language: LanguageSettings,
     pub launcher: LauncherSettings,
     pub menu: MenuSettings,
+    pub calendar: CalendarSettings,
     pub panel: PanelSettings,
     pub quick: QuickSettings,
 }
@@ -480,6 +481,9 @@ pub struct CalendarSettings {
     pub icon_year: String,
     /// Icona del pulsante "Mostra mese corrente".
     pub icon_month: String,
+    /// Comando lanciato dal clic sinistro sull'orologio (es. "lumeju-calendar --stay").
+    /// `--stay` = resta aperto anche se perde il fuoco, si chiude con X / Esc / secondo clic.
+    pub command: String,
 }
 
 impl Default for CalendarSettings {
@@ -494,6 +498,7 @@ impl Default for CalendarSettings {
             margin_y: 0,
             icon_year: "view-calendar-year".into(),
             icon_month: "view-calendar-month".into(),
+            command: "lumeju-calendar --stay".into(),
         }
     }
 }

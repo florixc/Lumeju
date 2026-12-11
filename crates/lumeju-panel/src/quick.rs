@@ -295,14 +295,21 @@ fn draw_icon(
 // ---- comandi esterni (in thread) ----
 
 /// Esegue un comando di shell: (riuscito, testo stampato).
+/// Con timeout di 2 s (`timeout -k 1 2`): prima `.output()` aspettava per sempre, e
+/// `bluetoothctl show` in VM senza bluetooth si piantava. A ogni apertura del pannello
+/// rapido si accumulavano `sh + bluetoothctl + grep` mai terminati (visti in `qps`).
+/// Se scade, `timeout` uccide il comando e qui arriva `None` = voce non accesa / nessun valore.
 fn sh(cmd: &str) -> Option<(bool, String)> {
-    let out = Command::new("sh")
-        .arg("-c")
-        .arg(cmd)
+    let out = Command::new("timeout")
+        .args(["-k", "1", "2", "sh", "-c", cmd])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()?;
+    // 124 = timeout: il comando non ha finito, non fidarsi di output parziale.
+    if out.status.code() == Some(124) {
+        return None;
+    }
     Some((out.status.success(), String::from_utf8_lossy(&out.stdout).trim().to_string()))
 }
 

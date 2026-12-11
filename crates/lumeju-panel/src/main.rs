@@ -89,6 +89,7 @@ fn main() {
     let tr = Translator::load(&cfg.language);
     let (quick_tx, quick_rx) = channel::channel::<QuickMsg>();
     let (menu_tx, menu_rx) = channel::channel::<u32>();
+    let (calendar_tx, calendar_rx) = channel::channel::<u32>();
 
     let conn = Connection::connect_to_env().expect("impossibile collegarsi a Wayland");
     let (globals, event_queue) = registry_queue_init(&conn).expect("registro Wayland");
@@ -152,6 +153,8 @@ fn main() {
         desktop_hidden: None,
         menu_pid: None,
         menu_tx,
+        calendar_pid: None,
+        calendar_tx,
         shield: None,
         pending_menu: None,
     };
@@ -173,6 +176,14 @@ fn main() {
             }
         })
         .expect("canale del menu");
+    // Il calendario è finito (X, Esc, o chiuso dal secondo clic): dimentica il pid.
+    handle
+        .insert_source(calendar_rx, |event, _, app| {
+            if let ChannelEvent::Msg(pid) = event {
+                app.on_calendar_exit(pid);
+            }
+        })
+        .expect("canale del calendario");
     // Risultati dei comandi del pannello rapido (eseguiti in thread).
     handle
         .insert_source(quick_rx, |event, _, app| {
@@ -237,6 +248,9 @@ struct App {
     /// Il menu applicazioni (programma esterno): il suo pid finché è in esecuzione.
     menu_pid: Option<u32>,
     menu_tx: channel::Sender<u32>,
+    /// Il calendario (programma esterno, `--stay`): il suo pid finché è aperto.
+    calendar_pid: Option<u32>,
+    calendar_tx: channel::Sender<u32>,
     /// Superficie trasparente che assorbe i clic mentre il menu è aperto.
     shield: Option<Shield>,
     /// Comando del menu da lanciare appena lo scudo è pronto (così il menu sta sopra).
@@ -324,8 +338,7 @@ impl App {
             }
             Target::ShowDesktop => self.toggle_show_desktop(),
             Target::Start => self.toggle_start_menu(),
-            // Ancora da fare: calendario.
-            Target::Clock => {}
+            Target::Clock => self.toggle_calendar(),
         }
     }
 
@@ -384,6 +397,52 @@ impl App {
         if self.menu_pid == Some(pid) {
             self.menu_pid = None;
             self.shield = None;
+        }
+    }
+
+    /// Calendario: clic sull'orologio = apri / chiudi (toggle).
+    /// A differenza del menu non c'è scudo: il calendario `--stay` resta aperto e
+    /// le altre finestre restano usabili, così l'orario resta sott'occhio.
+    /// Si chiude con: secondo clic sull'orologio, X, Esc, o chiusura del programma.
+    fn toggle_calendar(&mut self) {
+        if self.calendar_pid.is_some() {
+            self.close_calendar();
+            return;
+        }
+        // Se [calendar] c'è ma senza `command` (config vecchie), serde mette "" :
+        // si usa il predefinito invece di non fare niente.
+        let cmd = self.cfg.calendar.command.trim().to_string();
+        let cmd = if cmd.is_empty() { "lumeju-calendar --stay".to_string() } else { cmd };
+        // Chiude eventuali popup della barra (pannello rapido, menu contestuale).
+        self.quick = None;
+        self.menu = None;
+        let child = std::process::Command::new("sh").arg("-c").arg(format!("exec {cmd}")).spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("lumeju-panel: impossibile avviare il calendario '{cmd}': {e}");
+                return;
+            }
+        };
+        let pid = child.id();
+        self.calendar_pid = Some(pid);
+        let tx = self.calendar_tx.clone();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            let _ = tx.send(pid);
+        });
+    }
+
+    fn close_calendar(&mut self) {
+        if let Some(pid) = self.calendar_pid.take() {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        }
+    }
+
+    /// Il calendario è terminato: dimentica il pid, così il prossimo clic lo riapre.
+    fn on_calendar_exit(&mut self, pid: u32) {
+        if self.calendar_pid == Some(pid) {
+            self.calendar_pid = None;
         }
     }
 
