@@ -553,11 +553,11 @@ pub struct DesktopItem { pub x: u32, pub y: u32, pub link: String }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct DesktopSettings {
-    pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String,
+    pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String, pub wallpaper_color: String,
     pub items: Vec<DesktopItem>,
 }
 impl Default for DesktopSettings {
-    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), items: Vec::new() } }
+    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), wallpaper_color: String::new(), items: Vec::new() } }
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -584,6 +584,23 @@ pub fn desktop_dir(cfg_dir: &str) -> PathBuf {
     }
     home.join("Desktop")
 }
+/// Dove cercare un'immagine di sfondo scritta come solo nome (es. `mare.jpg`):
+/// 1) ~/.local/share/lumeju/wallpapers/  2) ~/.local/share/backgrounds/
+/// 3) ~/Immagini/  4) ~/.config/lumeju/wallpapers/
+/// Percorso assoluto o ~/... = usato cosi` com'e`. Vuoto = nessuna immagine.
+pub fn resolve_wallpaper(wallpaper: &str) -> Option<PathBuf> {
+    let w = wallpaper.trim();
+    if w.is_empty() { return None; }
+    if w.starts_with('/') || w.starts_with("~/") { let p = expand_tilde(w); return p.is_file().then_some(p); }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local/share"));
+    for base in [data.join("lumeju/wallpapers"), data.join("backgrounds"), home.join("Immagini"), config_dir().join("wallpapers")] {
+        let p = base.join(w);
+        if p.is_file() { return Some(p); }
+    }
+    None
+}
+
 pub fn expand_desktop_link(link: &str) -> PathBuf {
     if let Some(rest) = link.strip_prefix("~/") {
         if let Some(h) = std::env::var_os("HOME") { return PathBuf::from(h).join(rest); }

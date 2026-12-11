@@ -1,0 +1,1 @@
+Lumeju 0.9.10.2 - desktop: wallpaper_color + wallpaper in [desktop] (common), immagine cover senza deformare (SVG/PNG/JPG/WebP...), risoluzione nome in ~/.local/share/lumeju/wallpapers/ ecc. + conferma Aggiungi al desktop (symlink) funziona.

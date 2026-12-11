@@ -1,6 +1,6 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, vec2};
 use lumeju_common::{config::DesktopConfig, palette::{Palette, Rgb}};
-use crate::{icons::IconLoader, state::State};
+use crate::{icons::IconLoader, state::State, wallpaper::WallpaperLoader};
 fn col(c: Rgb) -> Color32 { Color32::from_rgb(c.0, c.1, c.2) }
 fn icon(ui: &egui::Ui, icons: &mut IconLoader, name: &str, center: Pos2, side: f32, scale: f32) -> bool {
     if name.is_empty() { return false; }
@@ -10,11 +10,15 @@ fn icon(ui: &egui::Ui, icons: &mut IconLoader, name: &str, center: Pos2, side: f
         None => false,
     }
 }
-pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut IconLoader, scale: f32) {
+pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut IconLoader, wallpaper: &mut WallpaperLoader, scale: f32) {
     let pal: &Palette = &cfg.colors;
     let p = ui.painter();
-    // Sfondo: colore della barra (per ora niente immagine: wallpaper verra` dopo).
-    p.rect_filled(ui.max_rect(), 0.0, col(pal.bar_bg));
+    // Sfondo: prima l'immagine (cover: scala e ritaglia, senza deformare), sotto il colore.
+    let bg = WallpaperLoader::bg_color(cfg);
+    p.rect_filled(ui.max_rect(), 0.0, col(bg));
+    if let Some(tex) = wallpaper.texture(ui.ctx(), cfg, st.width, st.height, scale) {
+        p.image(tex.id(), ui.max_rect(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    }
     let font = FontId::new(12.0, egui::FontFamily::Proportional);
     let small = FontId::new(11.0, egui::FontFamily::Proportional);
     for (i, it) in st.items.iter().enumerate() {

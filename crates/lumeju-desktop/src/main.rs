@@ -5,7 +5,7 @@
 //! Doppio clic = Apri. Tasto destro = Apri / Apri come amministratore / Proprieta`.
 //! Trascinamento = solo spostamento di cella (scambio se occupata).
 //! Niente Taglia/Copia/Incolla, niente drag-and-drop di file, niente USB sul desktop.
-mod icons; mod state; mod ui;
+mod icons; mod state; mod ui; mod wallpaper;
 use std::num::NonZeroU32;
 use icons::IconLoader;
 use lumeju_common::{config, config::DesktopConfig, i18n::Translator};
@@ -20,6 +20,7 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 use state::{Outcome, State};
+use wallpaper::WallpaperLoader;
 fn main() {
     let cfg = config::load_desktop();
     let _tr = Translator::load(&cfg.language);
@@ -40,7 +41,8 @@ fn main() {
     let (gpu, first_surface) = Gpu::new(&conn, layer.wl_surface());
     let canvas = Canvas::new(&gpu, first_surface);
     let icons = IconLoader::new(&cfg.icons);
-    let mut app = App { registry_state: RegistryState::new(&globals), output_state: OutputState::new(&globals, &qh), seat_state: SeatState::new(&globals, &qh), shm, cfg, st, layer, gpu, canvas, icons, width: 800, height: 600, scale: 1, configured: false, exit: false, pointer: None };
+    let wallpaper = WallpaperLoader::new();
+    let mut app = App { registry_state: RegistryState::new(&globals), output_state: OutputState::new(&globals, &qh), seat_state: SeatState::new(&globals, &qh), shm, cfg, st, layer, gpu, canvas, icons, wallpaper, width: 800, height: 600, scale: 1, configured: false, exit: false, pointer: None };
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue).insert(handle.clone()).expect("sorgente Wayland");
@@ -51,7 +53,7 @@ fn main() {
 }
 struct App {
     registry_state: RegistryState, output_state: OutputState, seat_state: SeatState, shm: Shm,
-    cfg: DesktopConfig, st: State, layer: LayerSurface, gpu: Gpu, canvas: Canvas, icons: IconLoader,
+    cfg: DesktopConfig, st: State, layer: LayerSurface, gpu: Gpu, canvas: Canvas, icons: IconLoader, wallpaper: WallpaperLoader,
     width: u32, height: u32, scale: i32, configured: bool, exit: bool, pointer: Option<wl_pointer::WlPointer>,
 }
 impl App {
@@ -59,8 +61,8 @@ impl App {
         if !self.configured { return; }
         let scale = self.scale;
         self.layer.wl_surface().set_buffer_scale(scale);
-        let (st, cfg, icons) = (&self.st, &self.cfg, &mut self.icons);
-        self.canvas.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| { ui::draw(ui, st, cfg, icons, scale as f32); });
+        let (st, cfg, icons, wallpaper) = (&self.st, &self.cfg, &mut self.icons, &mut self.wallpaper);
+        self.canvas.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| { ui::draw(ui, st, cfg, icons, wallpaper, scale as f32); });
     }
     fn apply(&mut self, o: Outcome) { if o == Outcome::Redraw { self.redraw(); } if o == Outcome::Close { self.exit = true; } }
 }
