@@ -29,6 +29,8 @@ impl<'de> Deserialize<'de> for Rgb {
 #[serde(default)]
 pub struct Palette {
     pub bar_bg: Rgb,
+    /// Sfondo dei menu a comparsa.
+    pub menu_bg: Rgb,
     pub button_open: Rgb,
     pub button_active: Rgb,
     pub button_hover: Rgb,
@@ -41,6 +43,7 @@ impl Default for Palette {
     fn default() -> Self {
         Palette {
             bar_bg: Rgb(0x13, 0x13, 0x13),
+            menu_bg: Rgb(0x1e, 0x1e, 0x1e),
             button_open: Rgb(0x26, 0x26, 0x26),
             button_active: Rgb(0x33, 0x33, 0x33),
             button_hover: Rgb(0x3d, 0x3d, 0x3d),

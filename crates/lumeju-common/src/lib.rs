@@ -6,4 +6,5 @@
 //!   3. ~/.config/lumeju/lumeju-<programma>.conf
 
 pub mod config;
+pub mod i18n;
 pub mod palette;

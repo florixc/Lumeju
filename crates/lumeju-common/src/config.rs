@@ -103,6 +103,22 @@ impl Default for IconSettings {
     }
 }
 
+/// Sezione [language], condivisa da tutti i programmi (sta in lumeju-common.conf).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct LanguageSettings {
+    /// "auto" legge LC_ALL / LC_MESSAGES / LANG; oppure "it", "en", "de-DE", ...
+    pub locale: String,
+    /// Lingua usata per i testi mancanti nella lingua scelta.
+    pub fallback: String,
+}
+
+impl Default for LanguageSettings {
+    fn default() -> Self {
+        LanguageSettings { locale: "auto".into(), fallback: "it".into() }
+    }
+}
+
 /// Sezione [launcher]: il pulsante Start.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -149,6 +165,7 @@ impl Default for PanelSettings {
 pub struct PanelConfig {
     pub colors: Palette,
     pub icons: IconSettings,
+    pub language: LanguageSettings,
     pub launcher: LauncherSettings,
     pub panel: PanelSettings,
 }

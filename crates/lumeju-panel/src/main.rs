@@ -1,25 +1,32 @@
-//! lumeju-panel v0.2: barra in basso (wlr-layer-shell) disegnata con egui su wgpu.
-//! Mostra le finestre aperte (un pulsante ciascuna, senza raggruppamento),
-//! l'orologio, le icone di Start e Mostra desktop; il clic su un pulsante
-//! porta in primo piano o riduce a icona la finestra.
+//! lumeju-panel v0.3: barra in basso (wlr-layer-shell) disegnata con egui su wgpu.
+//! Un pulsante per ogni finestra aperta, orologio, icone di Start e Mostra desktop.
+//! Clic sinistro su un pulsante: porta in primo piano / riduce a icona.
+//! Clic destro su un pulsante: menu (Ripristina o Riduci a icona, Chiudi).
+//! Clic su Mostra desktop: riduce tutte le finestre, un secondo clic le ripristina.
 
 mod bar;
 mod icons;
 mod layout;
+mod menu;
 mod render;
 mod toplevels;
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use bar::WindowView;
+use bar::{ClockText, WindowView};
 use chrono::Timelike;
 use egui::Pos2;
+use icons::IconLoader;
 use layout::Target;
-use lumeju_common::config::{self, PanelConfig};
-use render::Renderer;
+use lumeju_common::{
+    config::{self, PanelConfig},
+    i18n::Translator,
+};
+use menu::{Menu, MenuAction, MenuItem};
+use render::{Canvas, Gpu};
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
+    compositor::{CompositorHandler, CompositorState, Surface},
     delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::{
@@ -33,11 +40,12 @@ use smithay_client_toolkit::{
             protocol::{wl_output, wl_pointer, wl_seat, wl_surface},
             Connection, QueueHandle,
         },
+        protocols::xdg::shell::client::xdg_positioner,
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
-        pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT, BTN_RIGHT},
         Capability, SeatHandler, SeatState,
     },
     shell::{
@@ -45,11 +53,19 @@ use smithay_client_toolkit::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
             LayerSurfaceConfigure,
         },
+        xdg::{
+            popup::{Popup, PopupConfigure, PopupHandler},
+            window::{Window as XdgWindow, WindowConfigure, WindowHandler},
+            XdgPositioner, XdgShell,
+        },
         WaylandSurface,
     },
 };
 use toplevels::Window;
-use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
+use wayland_protocols_wlr::foreign_toplevel::v1::client::{
+    zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1,
+    zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
+};
 
 /// Tempo fino all'inizio del prossimo minuto (per aggiornare l'orologio).
 fn until_next_minute() -> Duration {
@@ -60,6 +76,7 @@ fn until_next_minute() -> Duration {
 fn main() {
     let cfg = config::load_panel();
     let height = cfg.panel.height;
+    let tr = Translator::load(&cfg.language);
 
     let conn = Connection::connect_to_env().expect("impossibile collegarsi a Wayland");
     let (globals, event_queue) = registry_queue_init(&conn).expect("registro Wayland");
@@ -68,6 +85,7 @@ fn main() {
     let compositor = CompositorState::bind(&globals, &qh).expect("manca wl_compositor");
     let layer_shell = LayerShell::bind(&globals, &qh)
         .expect("il compositor non offre wlr-layer-shell (serve labwc o simile)");
+    let xdg_shell = XdgShell::bind(&globals, &qh).expect("manca xdg_wm_base");
 
     let surface = compositor.create_surface(&qh);
     let layer = layer_shell.create_layer_surface(&qh, surface, Layer::Top, Some("lumeju-panel"), None);
@@ -78,7 +96,9 @@ fn main() {
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     layer.commit();
 
-    let renderer = Renderer::new(&conn, layer.wl_surface(), cfg.clone());
+    let (gpu, first_surface) = Gpu::new(&conn, layer.wl_surface());
+    let bar = Canvas::new(&gpu, first_surface);
+    let icons = IconLoader::new(&cfg.icons);
 
     // Elenco finestre (wlr-foreign-toplevel-management). Se il compositor non
     // lo offre la barra parte lo stesso, ma senza finestre.
@@ -91,9 +111,14 @@ fn main() {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
+        compositor,
+        xdg_shell,
         cfg,
+        tr,
         layer,
-        renderer,
+        gpu,
+        bar,
+        icons,
         width: 1,
         height,
         scale: 1,
@@ -105,6 +130,8 @@ fn main() {
         pointer: None,
         pointer_pos: None,
         hover: None,
+        menu: None,
+        desktop_hidden: None,
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
@@ -123,8 +150,9 @@ fn main() {
     while !app.exit {
         event_loop.dispatch(None, &mut app).expect("errore nel ciclo di eventi");
     }
-    // La superficie wgpu va distrutta prima del layer surface.
-    drop(app.renderer);
+    // Le superfici wgpu vanno distrutte prima di quelle Wayland.
+    app.menu = None;
+    drop(app.bar);
     drop(app.layer);
 }
 
@@ -132,9 +160,14 @@ struct App {
     registry_state: RegistryState,
     output_state: OutputState,
     seat_state: SeatState,
+    compositor: CompositorState,
+    xdg_shell: XdgShell,
     cfg: PanelConfig,
+    tr: Translator,
     layer: LayerSurface,
-    renderer: Renderer,
+    gpu: Gpu,
+    bar: Canvas,
+    icons: IconLoader,
     /// Dimensioni in pixel logici.
     width: u32,
     height: u32,
@@ -149,6 +182,9 @@ struct App {
     /// Posizione del mouse sulla barra, in pixel logici.
     pointer_pos: Option<Pos2>,
     hover: Option<Target>,
+    menu: Option<Menu>,
+    /// Finestre ridotte a icona da "Mostra desktop", da ripristinare al clic successivo.
+    desktop_hidden: Option<Vec<ZwlrForeignToplevelHandleV1>>,
 }
 
 impl App {
@@ -178,10 +214,23 @@ impl App {
                 }
             })
             .collect();
+        let lay = self.layout();
         // Se l'elenco cambia, ricalcola cosa c'è sotto il mouse.
-        self.hover = self.pointer_pos.and_then(|p| self.layout().hit(p));
-        self.layer.wl_surface().set_buffer_scale(self.scale);
-        self.renderer.draw(self.width, self.height, self.scale as f32, &views, self.hover);
+        self.hover = self.pointer_pos.and_then(|p| lay.hit(p));
+        let now = chrono::Local::now();
+        let clock = ClockText { time: now.format("%H:%M").to_string(), date: now.format("%d/%m/%y").to_string() };
+        let (scale, hover) = (self.scale, self.hover);
+        self.layer.wl_surface().set_buffer_scale(scale);
+        let (cfg, icons) = (&self.cfg, &mut self.icons);
+        self.bar.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| {
+            bar::draw(ui, cfg, &lay, &views, icons, hover, &clock, scale as f32)
+        });
+    }
+
+    fn redraw_menu(&mut self) {
+        if let Some(m) = &mut self.menu {
+            m.draw(&self.gpu, &self.cfg, self.scale);
+        }
     }
 
     fn set_pointer(&mut self, pos: Option<Pos2>) {
@@ -192,6 +241,10 @@ impl App {
         }
     }
 
+    fn window_at(&self, i: usize) -> Option<&Window> {
+        self.visible().get(i).map(|&idx| &self.windows[idx])
+    }
+
     /// Clic sinistro. Su un pulsante: come in Windows, porta in primo piano,
     /// oppure riduce a icona se è già quella in primo piano.
     fn left_click(&mut self) {
@@ -200,8 +253,7 @@ impl App {
         };
         match target {
             Target::Window(i) => {
-                let Some(&idx) = self.visible().get(i) else { return };
-                let w = &self.windows[idx];
+                let Some(w) = self.window_at(i) else { return };
                 let Some(seat) = &self.seat else { return };
                 if w.minimized {
                     w.handle.unset_minimized();
@@ -212,8 +264,86 @@ impl App {
                     w.handle.activate(seat);
                 }
             }
-            // Ancora da fare: menu Start, Mostra desktop, calendario.
-            Target::Start | Target::ShowDesktop | Target::Clock => {}
+            Target::ShowDesktop => self.toggle_show_desktop(),
+            // Ancora da fare: menu Start, calendario.
+            Target::Start | Target::Clock => {}
+        }
+    }
+
+    /// Riduce a icona tutte le finestre visibili; al clic successivo le ripristina.
+    fn toggle_show_desktop(&mut self) {
+        if let Some(hidden) = self.desktop_hidden.take() {
+            for h in hidden {
+                if self.windows.iter().any(|w| w.handle == h) {
+                    h.unset_minimized();
+                }
+            }
+            return;
+        }
+        let to_hide: Vec<_> =
+            self.windows.iter().filter(|w| w.ready && !w.minimized).map(|w| w.handle.clone()).collect();
+        if to_hide.is_empty() {
+            return;
+        }
+        for h in &to_hide {
+            h.set_minimized();
+        }
+        self.desktop_hidden = Some(to_hide);
+    }
+
+    /// Clic destro: menu della finestra sotto il mouse.
+    fn right_click(&mut self, qh: &QueueHandle<Self>, serial: u32) {
+        let lay = self.layout();
+        let Some(Target::Window(i)) = self.pointer_pos.and_then(|p| lay.hit(p)) else {
+            return;
+        };
+        let Some(w) = self.window_at(i) else { return };
+        let handle = w.handle.clone();
+        let mut items = Vec::new();
+        if w.minimized {
+            items.push(MenuItem { label: self.tr.tr("panel-window-restore"), action: MenuAction::WindowRestore(handle.clone()) });
+        } else {
+            items.push(MenuItem { label: self.tr.tr("panel-window-minimize"), action: MenuAction::WindowMinimize(handle.clone()) });
+        }
+        items.push(MenuItem { label: self.tr.tr("panel-window-close"), action: MenuAction::WindowClose(handle) });
+        self.open_menu(qh, lay.apps[i], items, serial);
+    }
+
+    /// Apre un menu sopra `anchor` (rettangolo in coordinate logiche della barra).
+    fn open_menu(&mut self, qh: &QueueHandle<Self>, anchor: egui::Rect, items: Vec<MenuItem>, serial: u32) {
+        self.menu = None;
+        let Some(seat) = self.seat.clone() else { return };
+        let (w, h) = menu::size_for(items.len());
+
+        let Ok(positioner) = XdgPositioner::new(&self.xdg_shell) else { return };
+        positioner.set_size(w as i32, h as i32);
+        positioner.set_anchor_rect(anchor.min.x as i32, anchor.min.y as i32, anchor.width() as i32, anchor.height() as i32);
+        // Il menu si apre sopra il pulsante, centrato; se esce dallo schermo scorre di lato.
+        positioner.set_anchor(xdg_positioner::Anchor::Top);
+        positioner.set_gravity(xdg_positioner::Gravity::Top);
+        positioner.set_constraint_adjustment(xdg_positioner::ConstraintAdjustment::SlideX);
+
+        let surface = Surface::new(&self.compositor, qh).expect("superficie del menu");
+        let Ok(popup) = Popup::from_surface(None, &positioner, qh, surface, &self.xdg_shell) else { return };
+        self.layer.get_popup(popup.xdg_popup());
+        // Il "grab" fa chiudere il menu al compositore quando si clicca altrove.
+        popup.xdg_popup().grab(&seat, serial);
+        popup.wl_surface().commit();
+
+        let canvas = Canvas::new(&self.gpu, self.gpu.surface_for(popup.wl_surface()));
+        self.menu = Some(Menu::new(canvas, popup, items));
+    }
+
+    fn run_action(&mut self, action: MenuAction) {
+        match action {
+            MenuAction::WindowRestore(h) => {
+                h.unset_minimized();
+                if let Some(seat) = &self.seat {
+                    h.activate(seat);
+                }
+            }
+            MenuAction::WindowMinimize(h) => h.set_minimized(),
+            MenuAction::WindowClose(h) => h.close(),
         }
     }
 }
@@ -266,6 +396,30 @@ impl LayerShellHandler for App {
     }
 }
 
+/// Richiesto da `XdgShell::bind`, ma la barra non crea finestre xdg: restano a vuoto.
+impl WindowHandler for App {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &XdgWindow) {}
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &XdgWindow, _: WindowConfigure, _: u32) {}
+}
+
+impl PopupHandler for App {
+    fn configure(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, popup: &Popup, _config: PopupConfigure) {
+        if let Some(m) = &mut self.menu {
+            if m.popup.wl_surface() == popup.wl_surface() {
+                m.configured = true;
+            }
+        }
+        self.redraw_menu();
+    }
+
+    fn done(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, popup: &Popup) {
+        // Il compositore ha chiuso il menu (clic fuori): lo distruggiamo.
+        if self.menu.as_ref().is_some_and(|m| m.popup.wl_surface() == popup.wl_surface()) {
+            self.menu = None;
+        }
+    }
+}
+
 impl SeatHandler for App {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
@@ -278,8 +432,8 @@ impl SeatHandler for App {
     }
 
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
-        // Il seat serve ad `activate`; lo memorizziamo qui perché `new_seat` può
-        // arrivare in un momento in cui non ci interessa ancora.
+        // Il seat serve ad `activate` e al grab dei menu; lo memorizziamo qui perché
+        // `new_seat` può arrivare in un momento in cui non ci interessa ancora.
         if self.seat.is_none() {
             self.seat = Some(seat.clone());
         }
@@ -304,18 +458,59 @@ impl SeatHandler for App {
 }
 
 impl PointerHandler for App {
-    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+    fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
+            let pos = Pos2::new(event.position.0 as f32, event.position.1 as f32);
+
+            // Eventi sul menu a comparsa
+            if self.menu.as_ref().is_some_and(|m| m.popup.wl_surface() == &event.surface) {
+                match event.kind {
+                    PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                        if let Some(m) = &mut self.menu {
+                            let new = m.hit(pos);
+                            if new != m.hover {
+                                m.hover = new;
+                                self.redraw_menu();
+                            }
+                        }
+                    }
+                    PointerEventKind::Leave { .. } => {
+                        if let Some(m) = &mut self.menu {
+                            if m.hover.is_some() {
+                                m.hover = None;
+                                self.redraw_menu();
+                            }
+                        }
+                    }
+                    PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                        let action = self
+                            .menu
+                            .as_ref()
+                            .and_then(|m| m.hover.map(|i| m.items[i].action.clone()));
+                        if let Some(action) = action {
+                            self.menu = None;
+                            self.run_action(action);
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+
+            // Eventi sulla barra
             if self.layer.wl_surface() != &event.surface {
                 continue;
             }
-            let pos = Pos2::new(event.position.0 as f32, event.position.1 as f32);
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => self.set_pointer(Some(pos)),
                 PointerEventKind::Leave { .. } => self.set_pointer(None),
                 PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
                     self.pointer_pos = Some(pos);
                     self.left_click();
+                }
+                PointerEventKind::Press { button, serial, .. } if button == BTN_RIGHT => {
+                    self.pointer_pos = Some(pos);
+                    self.right_click(qh, serial);
                 }
                 _ => {}
             }
