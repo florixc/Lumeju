@@ -11,6 +11,7 @@ use crate::layout::{Layout, Target};
 pub struct WindowView {
     pub title: String,
     pub app_id: String,
+    pub dots: usize,
     pub active: bool,
     pub minimized: bool,
 }
@@ -129,9 +130,16 @@ pub fn draw(
             );
         }
 
-        // finestra aperta, con testo: segmento lungo in basso
-        let seg = Rect::from_min_max(Pos2::new(r.left() + 6.0, r.bottom() - 3.0), Pos2::new(r.right() - 6.0, r.bottom()));
-        p.rect_filled(seg, 0.0, col(pal.indicator));
+        // Ibrida/Icone: puntini (fino a 3). Task: segmento lungo come prima.
+        let is_task = matches!(cfg.panel.mode, lumeju_common::config::PanelMode::Task);
+        if is_task {
+            let seg = Rect::from_min_max(Pos2::new(r.left() + 6.0, r.bottom() - 3.0), Pos2::new(r.right() - 6.0, r.bottom()));
+            p.rect_filled(seg, 0.0, col(pal.indicator));
+        } else {
+            let n = w.dots.min(3).max(1);
+            let dot_r = 2.5; let gap = 8.0; let total = (n as f32 - 1.0) * gap; let cy = r.bottom() - 4.0;
+            for k in 0..n { let cx = r.center().x - total / 2.0 + k as f32 * gap; p.circle_filled(Pos2::new(cx, cy), dot_r, col(pal.indicator)); }
+        }
     }
 
     // --- tray: a sinistra dell'orologio ---

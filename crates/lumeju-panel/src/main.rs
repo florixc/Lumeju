@@ -295,19 +295,19 @@ impl App {
         if !self.configured {
             return;
         }
-        let views: Vec<WindowView> = self
-            .visible()
-            .into_iter()
-            .map(|i| {
+        let views: Vec<WindowView> = if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) {
+            self.visible().into_iter().map(|i| { let w = &self.windows[i]; WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 } }).collect()
+        } else {
+            // Ibrida/Icone: una voce per app_id, dots = n. finestre (max 3)
+            let mut order: Vec<String> = Vec::new();
+            let mut map: std::collections::HashMap<String, WindowView> = std::collections::HashMap::new();
+            for i in self.visible() {
                 let w = &self.windows[i];
-                WindowView {
-                    title: w.title.clone(),
-                    app_id: w.app_id.clone(),
-                    active: w.active,
-                    minimized: w.minimized,
-                }
-            })
-            .collect();
+                let key = w.app_id.clone().to_lowercase();
+                if let Some(v) = map.get_mut(&key) { v.dots = (v.dots + 1).min(3); if w.active { v.active = true; } } else { order.push(key.clone()); map.insert(key, WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 }); }
+            }
+            order.into_iter().filter_map(|k| map.remove(&k)).collect()
+        };
         let lay = self.layout();
         // Se l'elenco cambia, ricalcola cosa c'è sotto il mouse.
         self.hover = self.pointer_pos.and_then(|p| lay.hit(p));
