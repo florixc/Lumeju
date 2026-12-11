@@ -10,6 +10,7 @@ pub const COMMON_CONF: &str = "lumeju-common.conf";
 pub const PANEL_CONF: &str = "lumeju-panel.conf";
 pub const DESKTOP_CONF: &str = "lumeju-desktop.conf";
 pub const MENU_CONF: &str = "lumeju-menu.conf";
+pub const CALENDAR_CONF: &str = "lumeju-calendar.conf";
 
 /// ~/.config/lumeju (rispetta XDG_CONFIG_HOME).
 pub fn config_dir() -> PathBuf {
@@ -347,6 +348,61 @@ pub fn load_menu() -> MenuConfig {
     load_merged(&config_dir(), MENU_CONF)
 }
 
+/// Sezione [calendar]: valori di partenza in lumeju-common.conf, `lumeju-calendar.conf` vince.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct CalendarSettings {
+    /// Nazione delle festività (codice ISO, "IT"): non dipende dalla lingua del sistema.
+    pub country: String,
+    /// Cartella con i file delle ricorrenze (`<codice>.conf`, es. `it.conf`). Si cerca qui per
+    /// prima, poi in ~/.local/share/lumeju/calendars e in XDG_DATA_DIRS, poi tra quelli incorporati.
+    pub dir: String,
+    /// "monday" o "sunday".
+    pub first_weekday: String,
+    /// Larghezza della vista mensile, in pixel logici.
+    pub month_width: u32,
+    /// Larghezza della vista annuale (l'altezza è tutta quella disponibile).
+    pub year_width: u32,
+    /// Distanza dal bordo destro e da quello basso dello schermo (la barra è già esclusa).
+    pub margin_x: i32,
+    pub margin_y: i32,
+    /// Icona (nome nel tema) del pulsante "Mostra anno completo". Se manca nel tema si provano
+    /// alcune alternative (view-calendar-list, view-calendar) e infine un disegno semplice.
+    pub icon_year: String,
+    /// Icona del pulsante "Mostra mese corrente".
+    pub icon_month: String,
+}
+
+impl Default for CalendarSettings {
+    fn default() -> Self {
+        CalendarSettings {
+            country: "IT".into(),
+            dir: "~/.config/lumeju/calendars".into(),
+            first_weekday: "monday".into(),
+            month_width: 400,
+            year_width: 880,
+            margin_x: 0,
+            margin_y: 0,
+            icon_year: "view-calendar-year".into(),
+            icon_month: "view-calendar-month".into(),
+        }
+    }
+}
+
+/// Configurazione di lumeju-calendar.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CalendarConfig {
+    pub colors: Palette,
+    pub icons: IconSettings,
+    pub language: LanguageSettings,
+    pub calendar: CalendarSettings,
+}
+
+pub fn load_calendar() -> CalendarConfig {
+    load_merged(&config_dir(), CALENDAR_CONF)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,5 +480,19 @@ mod tests {
         let c: MenuConfig = base.try_into().unwrap();
         assert_eq!(c.favorites.len(), 1);
         assert_eq!(c.favorites[0].link.as_deref(), Some("/c"));
+    }
+
+    #[test]
+    fn calendar_defaults_and_override() {
+        let c: CalendarConfig = toml::Table::new().try_into().unwrap();
+        assert_eq!(c.calendar.country, "IT");
+        assert_eq!(c.calendar.first_weekday, "monday");
+        assert_eq!(c.calendar.icon_year, "view-calendar-year");
+        let mut base = t("[calendar]\ncountry = \"IT\"\nyear_width = 900\n");
+        merge(&mut base, t("[calendar]\ncountry = \"DE\"\n"));
+        let c: CalendarConfig = base.try_into().unwrap();
+        assert_eq!(c.calendar.country, "DE");
+        assert_eq!(c.calendar.year_width, 900);
+        assert_eq!(c.calendar.month_width, 400);
     }
 }

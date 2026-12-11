@@ -120,9 +120,6 @@ impl Ctx {
         let i = ((py - self.y - 4.0) / CTX_ITEM_H).floor();
         (i >= 0.0 && (i as usize) < self.items.len()).then_some(i as usize)
     }
-    pub fn contains(&self, px: f32, py: f32) -> bool {
-        px >= self.x && px < self.x + CTX_W && py >= self.y && py < self.y + self.height()
-    }
 }
 
 pub struct State {

@@ -2,10 +2,10 @@
 
 Shell in Rust per labwc (Wayland), in stile barra di Windows con colori Breeze Dark.
 Programmi: `lumeju-panel` (barra, pannello rapido), `lumeju-menu` (menu applicazioni),
-`lumeju-confirm` (in pausa).
+`lumeju-calendar` (calendario), `lumeju-confirm` (in pausa).
 Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (disegno).
 
-## Stato (v0.8)
+## Stato (v0.9)
 
 - Barra in basso (wlr-layer-shell, egui su wgpu): Start | app aperte | orologio | Mostra desktop.
 - Un pulsante per finestra aperta (nessun raggruppamento), icone vere, clic = porta in primo
@@ -65,6 +65,25 @@ Si chiude con Esc, scegliendo un'applicazione, o se perde il fuoco della tastier
 - Le azioni di sessione sono normali `.desktop` (`azioni/`), quindi compaiono nell'albero
   (Sistema) e nella ricerca. Non passano ancora da lumeju-confirm.
 - Non ancora: ripetizione dei tasti (tenere premuto Backspace), foto utente in JPEG.
+
+## lumeju-calendar
+
+Programma a sé (layer-shell, overlay), si lancia da solo: `lumeju-calendar`. Si apre in basso a
+destra, a filo del bordo, sopra la barra. Si chiude con Esc, con la X o se perde il fuoco.
+
+- Vista mensile: orologio, data, mese con le settimane (domeniche e festività in rosso, oggi sul
+  quadrato pieno, le ricorrenze evidenziate), le ricorrenze del giorno scelto, pulsante Oggi.
+  Un clic su un giorno lo sceglie; su un giorno grigio porta a quel mese.
+- Vista annuale: 12 mesi che si adattano allo spazio (le colonne si scelgono da sole, come in una
+  pagina web) e l'elenco delle festività dell'anno. Un clic su un mese lo apre.
+- Il passaggio mese/anno è un pulsante con icona del tema (`icon_year`, `icon_month`).
+- Navigazione: frecce, rotellina, PagSu/PagGiù, Home = oggi.
+- Le ricorrenze si scelgono per nazione (`[calendar] country`, in lumeju-common.conf o in
+  lumeju-calendar.conf), non per lingua. Ogni nazione è un file `<codice>.conf` in
+  `~/.config/lumeju/calendars/` (poi `~/.local/share/lumeju/calendars/` e `XDG_DATA_DIRS`);
+  l'Italia è anche incorporata. Regole: `[[fixed]]`, `[[easter_offset]]`, `[[nth_weekday]]`;
+  `type = "national"` (numero rosso) oppure `"observance"` (numero normale, giorno evidenziato).
+- Non ancora: il clic sull'orologio del pannello (oggi si lancia a mano).
 
 ## Installare
 

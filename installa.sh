@@ -36,7 +36,7 @@ utente)
     ;;
 sistema)
     [ "$(id -u)" = 0 ] || { echo "serve sudo"; exit 1; }
-    for b in lumeju-panel lumeju-menu; do
+    for b in lumeju-panel lumeju-menu lumeju-calendar; do
         src="target/release/$b"; [ -x "$src" ] || src="./$b"
         [ -x "$src" ] || { echo "non trovo $b (compila con: cargo build --release --workspace)"; exit 1; }
         install -m 755 "$src" /usr/local/bin/

@@ -135,6 +135,16 @@ impl Translator {
         self.tr_args(id, Some(&args))
     }
 
+    /// Testo con variabili di testo (es. `{ $month } { $year }`). Anche i numeri si passano
+    /// come stringhe: così Fluent non li formatta (niente separatore delle migliaia in "2026").
+    pub fn tr_strs(&self, id: &str, vars: &[(&str, &str)]) -> String {
+        let mut args = FluentArgs::new();
+        for (k, v) in vars {
+            args.set(*k, *v);
+        }
+        self.tr_args(id, Some(&args))
+    }
+
     pub fn tr_args(&self, id: &str, args: Option<&FluentArgs>) -> String {
         for b in &self.bundles {
             if let Some(pattern) = b.get_message(id).and_then(|m| m.value()) {
@@ -184,6 +194,12 @@ mod tests {
         let mut args = FluentArgs::new();
         args.set("count", 3);
         assert_eq!(t.tr_args("n", Some(&args)), "3 finestre");
+    }
+
+    #[test]
+    fn string_variables_are_not_number_formatted() {
+        let t = Translator::from_sources(&[("it", "t = Festività { $year }\n")]);
+        assert_eq!(t.tr_strs("t", &[("year", "2026")]), "Festività 2026");
     }
 
     #[test]

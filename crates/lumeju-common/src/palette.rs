@@ -40,6 +40,14 @@ pub struct Palette {
     pub disabled_bg: Rgb,
     pub disabled_text: Rgb,
     pub text: Rgb,
+    /// Festività nazionali e domeniche (numero del giorno) nel calendario.
+    pub holiday: Rgb,
+    /// Sfondo di un giorno festivo.
+    pub holiday_bg: Rgb,
+    /// Ricorrenze non festive (es. Martedì Grasso): barretta sotto il numero.
+    pub observance: Rgb,
+    /// Sfondo di una ricorrenza non festiva.
+    pub observance_bg: Rgb,
 }
 
 impl Default for Palette {
@@ -55,6 +63,10 @@ impl Default for Palette {
             disabled_bg: Rgb(0x00, 0x00, 0x00),
             disabled_text: Rgb(0x6b, 0x6b, 0x6b),
             text: Rgb(0xef, 0xf0, 0xf1),
+            holiday: Rgb(0xe8, 0x5d, 0x5d),
+            holiday_bg: Rgb(0x35, 0x20, 0x20),
+            observance: Rgb(0xd9, 0xa4, 0x41),
+            observance_bg: Rgb(0x32, 0x2d, 0x1c),
         }
     }
 }

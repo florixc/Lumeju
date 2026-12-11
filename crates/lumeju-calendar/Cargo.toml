@@ -1,0 +1,18 @@
+[package]
+name = "lumeju-calendar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Calendario per labwc (Wayland, wlr-layer-shell): vista mensile e annuale con festività"
+
+[dependencies]
+lumeju-common = { path = "../lumeju-common" }
+lumeju-gfx = { path = "../lumeju-gfx" }
+# "xkbcommon" serve per la tastiera; "system" per wgpu (come nel pannello e nel menu).
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system", "calloop", "xkbcommon"] }
+egui = { version = "0.38", features = ["default_fonts"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+freedesktop-icons = "0.4.0"
+resvg = { version = "0.50.0", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
