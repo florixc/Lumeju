@@ -123,6 +123,18 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
         }
         let _ = idx;
     }
+    // Menu su cella vuota: solo "Riordina icone per nome".
+    // Serve a far riapparire le icone sparite dallo spigolo in basso a destra.
+    if let Some((mx, my)) = st.ctx_empty {
+        let (rx, ry, rw, _rh) = st.ctx_rect(mx, my);
+        let rh = 28.0;
+        let r = Rect::from_min_size(Pos2::new(rx, ry), vec2(rw, rh));
+        p.rect_filled(r, 4.0, col(pal.menu_bg));
+        p.rect_stroke(r, 4.0, Stroke::new(1.0, col(pal.button_hover)), StrokeKind::Inside);
+        let hovered = st.pointer.map(|(px,py)| px>=rx && px<rx+rw && py>=ry && py<ry+rh).unwrap_or(false);
+        if hovered { p.rect_filled(Rect::from_min_size(Pos2::new(rx+2.0, ry+2.0), vec2(rw-4.0, 24.0)), 2.0, col(pal.button_hover)); }
+        p.text(Pos2::new(rx+10.0, ry+7.0), Align2::LEFT_TOP, "Riordina icone per nome", font.clone(), col(pal.text));
+    }
     // Finestra Proprieta`: solo lettura (v1).
     if let Some(idx) = st.props {
         if let Some(it) = st.items.get(idx) {

@@ -1,0 +1,1 @@
+Lumeju 0.9.10.24 - drop su altro occupato: spingi colonna giu (ferma al buco, wrap sopra a destra, spigolo sparisce dal grafico ma resta in cartella). Menu tasto destro su cella vuota: Riordina icone per nome (fa riapparire).

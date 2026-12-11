@@ -1,0 +1,1 @@
+Lumeju 0.9.10.23 - tooltip solo su cella piena (cartella / eseguibile / cestino / occupata). Su cella vuota niente tooltip, basta rettangolo.

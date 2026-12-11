@@ -14,7 +14,7 @@ pub struct State {
     pub cfg: DesktopConfig, pub dir: PathBuf, pub items: Vec<Item>, pub cols: u32, pub rows: u32,
     pub width: f32, pub height: f32, pub pointer: Option<(f32, f32)>, pub hover: Option<usize>,
     pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
-    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub drag_pos: Option<(f32, f32)>, pub last_click: Option<(usize, Instant, (f32, f32))>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
+    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub drag_pos: Option<(f32, f32)>, pub last_click: Option<(usize, Instant, (f32, f32))>, pub ctx: Option<(usize, f32, f32)>, pub ctx_empty: Option<(f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
 }
 
 fn display_lines(name: &str) -> Vec<String> {
@@ -102,7 +102,7 @@ fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
-        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None, drag_pos: None, last_click: None };
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None, drag_pos: None, last_click: None, ctx_empty: None };
         let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
@@ -245,7 +245,89 @@ impl State {
         }
     }
 
-    // Tooltip Windows: cosa sta per succedere, PRIMA del rilascio.
+
+    // Spingi la colonna in basso da (tx,ty) in poi, come Windows.
+    // - Blocco continuo da ty in giu`: si sposta di 1 in giu`, si ferma al primo buco.
+    // - Se la colonna e` tutta continua fino in fondo: l'ultimo sotto riappare sopra a destra,
+    //   cioe` in (tx+1, 0). Se anche li` e` occupato, si spinge anche quella colonna (ricorsione).
+    // - Se siamo nell'ultima colonna in basso a destra (spigolo): non c'e` destra.
+    //   L'ultimo sparisce dal desktop grafico (x=y=MAX) ma resta nella cartella reale.
+    //   Riappare con "Riordina icone per nome".
+    // Ritorna true se l'inserimento e` riuscito (c'e` posto per il trascinato in (tx,ty)).
+    fn push_column(&mut self, tx: u32, ty: u32, depth: u32) -> bool {
+        if depth > 32 { return false; } // sicurezza anti-loop
+        let rows = self.rows.max(1);
+        let cols = self.cols.max(1);
+        // Trova blocco continuo in colonna tx da ty in giu`
+        let mut block: Vec<usize> = Vec::new();
+        let mut y = ty;
+        while y < rows {
+            if let Some(idx) = self.items.iter().position(|o| o.x == tx && o.y == y) {
+                block.push(idx); y += 1;
+            } else { break; }
+        }
+        if block.is_empty() { return true; } // cella vuota, niente da spingere
+        let full_to_bottom = block.len() as u32 + ty >= rows && y >= rows;
+        // Se c'e` un buco (blocco non arriva in fondo): spingi blocco di 1, fatto.
+        if !full_to_bottom {
+            for &idx in block.iter().rev() { self.items[idx].y += 1; }
+            return true;
+        }
+        // Colonna tutta continua fino in fondo: l'ultimo deve andare sopra a destra.
+        if tx + 1 >= cols {
+            // Spigolo in basso a destra: sparisce dal grafico, resta nella cartella reale.
+            let last = *block.last().unwrap();
+            self.items[last].x = u32::MAX; self.items[last].y = u32::MAX;
+            // Spingi il resto del blocco (senza ultimo) di 1.
+            for &idx in block[..block.len()-1].iter().rev() { self.items[idx].y += 1; }
+            return true;
+        }
+        // L'ultimo va in (tx+1, 0): se li` e` occupato, spingi prima quella colonna.
+        // Per spingere quella colonna, prima spostiamo l'ultimo in una posizione temporanea,
+        // poi facciamo push_column su (tx+1, 0) con un "fantasma" - invece: facciamo push diretto:
+        // se (tx+1,0) e` occupata, spingi la colonna tx+1 da 0 in giu` (ricorsione senza trascinato).
+        // Implementazione: sposta l'ultimo fuori, spingi colonna destra, poi metti l'ultimo in (tx+1,0).
+        let last = *block.last().unwrap();
+        // Se la cella (tx+1,0) e` occupata, bisogna fare spazio: spingi la colonna destra.
+        // Lo facciamo spostando temporaneamente l'ultimo a MAX, poi push_column su destra,
+        // poi rimettiamo l'ultimo in (tx+1,0) che ora e` libera (o con buco).
+        let need_push = self.items.iter().any(|o| o.x == tx+1 && o.y == 0);
+        if need_push {
+            // Togli l'ultimo dal blocco per non confondere il push (e` a MAX temporaneamente)
+            self.items[last].x = u32::MAX; self.items[last].y = u32::MAX;
+            // Spingi colonna destra: usiamo un trucco - chiamiamo push_column con una cella fittizia?
+            // Invece spingiamo a mano: se la colonna destra ha buco, spingi; se e` piena, ricorri.
+            // Per semplicita`: richiama push_column su (tx+1,0) che spostera` il blocco destro.
+            // Ma push_column si aspetta che la cella sia occupata: lo e`.
+            // Attenzione: push_column spostera` anche l'ultimo se fosse li`, ma e` a MAX, quindi ok.
+            // Dobbiamo pero` evitare che push_column pensi che (tx+1,0) sia libera: non lo e`.
+            let _ = self.push_column(tx+1, 0, depth+1);
+        }
+        // Ora (tx+1,0) dovrebbe essere libera (o l'ultimo era gia` li` e si e` spostato).
+        // Se e` ancora occupata (caso limite), l'ultimo sparisce dal grafico.
+        if self.items.iter().any(|o| o.x == tx+1 && o.y == 0) {
+            self.items[last].x = u32::MAX; self.items[last].y = u32::MAX;
+        } else {
+            self.items[last].x = tx+1; self.items[last].y = 0;
+        }
+        for &idx in block[..block.len()-1].iter().rev() { self.items[idx].y += 1; }
+        true
+    }
+    // Riordina icone per nome: riassegna tutte le posizioni in ordine alfabetico,
+    // comprese quelle nascoste (MAX) che cosi` riappaiono.
+    pub fn reorder_by_name(&mut self) {
+        // Ordina indici per nome (case-insensitive)
+        let mut order: Vec<usize> = (0..self.items.len()).collect();
+        order.sort_by_key(|&i| self.items[i].name.to_lowercase());
+        let cols = self.cols.max(1);
+        for (pos, &idx) in order.iter().enumerate() {
+            let p = pos as u32;
+            self.items[idx].x = p % cols;
+            self.items[idx].y = p / cols;
+        }
+        self.save();
+    }
+    // Tooltip Windows: cosa sta per succedere, PRIMA del rilascio. SOLO su cella piena.
     // Si calcola solo quando cambia la cella (drag_cell), quindi non costa niente durante il drag.
     // Ritorna None se non c'e` drag o se la cella e` quella di partenza.
     pub fn drop_tooltip(&self) -> Option<String> {
@@ -268,10 +350,13 @@ impl State {
                 if dragged_is_desktop { return Some("Annulla: un launcher non si apre con un programma".to_string()); }
                 return Some(format!("Apri con {}: {}", target_name, dragged_name));
             }
-            return Some(format!("Annulla: {} e` occupata", target_name));
+            return Some(format!("Sposta qui, spingi giu` la colonna: {}", target_name));
         }
-        // Cella vuota: sposta in griglia.
-        Some(format!("Sposta qui: {}", dragged_name))
+        // Cella vuota: NIENTE tooltip. Il rettangolo bianco basta gia` a dire dove atterra.
+        // Il tooltip serve solo su cella piena, dove non si capisce cosa sta per succedere.
+        // (Prima diceva "Sposta qui", ma era rumore: il rettangolo lo dice gia`.)
+        let _ = dragged_name;
+        None
     }
     pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
         let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
@@ -309,13 +394,22 @@ impl State {
     }
     pub fn leave(&mut self) -> Outcome { self.pointer=None; self.hover=None; Outcome::None }
     pub fn press(&mut self, x: f32, y: f32, right: bool) -> Outcome {
+        // Menu su cella vuota: "Riordina icone per nome"
+        if let Some((mx, my)) = self.ctx_empty {
+            let (rx, ry, rw, rh) = self.ctx_rect(mx, my);
+            // Il menu vuoto ha 1 sola riga (28px). Se clicchi li`, riordina.
+            if x>=rx && x<rx+rw && y>=ry && y<ry+28.0 {
+                self.ctx_empty=None; self.reorder_by_name(); return Outcome::Redraw;
+            }
+            self.ctx_empty=None; return Outcome::Redraw;
+        }
         if let Some((idx, mx, my)) = self.ctx {
             let (rx, ry, rw, rh) = self.ctx_rect(mx, my);
             if x>=rx && x<rx+rw && y>=ry && y<ry+rh { if let Some(a)=self.ctx_action_at(x, y, mx, my) { return self.do_ctx(idx, a); } }
             self.ctx=None; return Outcome::Redraw;
         }
         if self.props.is_some() { if !self.in_props(x,y) { self.props=None; return Outcome::Redraw; } return Outcome::None; }
-        if right { if let Some(i)=self.item_at_pos(x,y) { self.ctx=Some((i,x,y)); return Outcome::Redraw; } return Outcome::None; }
+        if right { if let Some(i)=self.item_at_pos(x,y) { self.ctx=Some((i,x,y)); return Outcome::Redraw; } self.ctx_empty=Some((x,y)); return Outcome::Redraw; }
         if !right && self.item_at_pos(x,y).is_none() && self.selected.is_some() { self.selected = None; return Outcome::Redraw; }
         if let Some(i)=self.item_at_pos(x,y) {
             // Clic = seleziona: evidenziato SOLO il testo (nero su bianco traslucido, come pcmanfm).
@@ -369,7 +463,14 @@ impl State {
                             }
                             // Launcher .desktop su eseguibile: annulla.
                         } else {
-                            // Su altro (file normale, immagine, ecc.): ANNULLA. Niente scambio, resta dov'era.
+                            // Su altro (file normale, immagine, ecc.): NON annulla piu`, NON scambia.
+                            // Regola Windows: spingi tutta la colonna in basso da quel punto in poi.
+                            // Se c'e` un buco, lo spostamento si ferma al buco.
+                            // Se la colonna e` tutta continua, l'ultimo sotto riappare sopra a destra.
+                            // Se e` lo spigolo in basso a destra, l'ultimo sparisce dal grafico (resta nella cartella).
+                            let _ = self.push_column(tx, ty, 0);
+                            self.items[d].x = tx; self.items[d].y = ty;
+                            self.save();
                         }
                         let _ = dragged_name;
                     } else {
@@ -407,6 +508,7 @@ impl State {
     pub fn key_escape(&mut self) -> Outcome {
         if self.props.is_some() { return self.close_props(); }
         if self.ctx.is_some() { self.ctx=None; return Outcome::Redraw; }
+        if self.ctx_empty.is_some() { self.ctx_empty=None; return Outcome::Redraw; }
         Outcome::None
     }
 }
