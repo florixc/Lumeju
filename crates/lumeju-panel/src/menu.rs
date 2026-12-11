@@ -6,7 +6,7 @@ use lumeju_common::{config::PanelConfig, palette::Rgb};
 use smithay_client_toolkit::shell::xdg::popup::Popup;
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
 
-use crate::render::{Canvas, Gpu};
+use lumeju_gfx::{Canvas, Gpu};
 
 pub const WIDTH: f32 = 200.0;
 const ROW_H: f32 = 30.0;

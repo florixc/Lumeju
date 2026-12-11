@@ -1,0 +1,12 @@
+[package]
+name = "lumeju-confirm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Finestra di conferma con conto alla rovescia per le azioni di sessione (spegni, riavvia, termina sessione)"
+
+[dependencies]
+lumeju-common = { path = "../lumeju-common" }
+lumeju-gfx = { path = "../lumeju-gfx" }
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system", "calloop"] }
+egui = { version = "0.38", features = ["default_fonts"] }

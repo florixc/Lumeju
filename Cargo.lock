@@ -943,21 +943,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumeju-confirm"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "lumeju-common",
+ "lumeju-gfx",
+ "smithay-client-toolkit",
+]
+
+[[package]]
+name = "lumeju-gfx"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "lumeju-common",
+ "pollster",
+ "raw-window-handle",
+ "smithay-client-toolkit",
+ "wgpu",
+]
+
+[[package]]
 name = "lumeju-panel"
 version = "0.1.0"
 dependencies = [
  "calloop",
  "chrono",
  "egui",
- "egui-wgpu",
  "freedesktop-icons",
  "lumeju-common",
- "pollster",
- "raw-window-handle",
+ "lumeju-gfx",
  "resvg",
  "smithay-client-toolkit",
  "wayland-protocols-wlr",
- "wgpu",
 ]
 
 [[package]]

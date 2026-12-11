@@ -8,7 +8,6 @@ mod bar;
 mod icons;
 mod layout;
 mod menu;
-mod render;
 mod toplevels;
 
 use std::num::NonZeroU32;
@@ -24,7 +23,7 @@ use lumeju_common::{
     i18n::Translator,
 };
 use menu::{Menu, MenuAction, MenuItem};
-use render::{Canvas, Gpu};
+use lumeju_gfx::{Canvas, Gpu};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Surface},
     delegate_registry,

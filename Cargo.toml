@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lumeju-common", "crates/lumeju-panel"]
+members = ["crates/lumeju-common", "crates/lumeju-gfx", "crates/lumeju-panel", "crates/lumeju-confirm"]
 
 [workspace.package]
 edition = "2021"

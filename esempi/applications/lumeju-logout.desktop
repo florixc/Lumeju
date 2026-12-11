@@ -2,8 +2,8 @@
 Type=Application
 Name=Termina sessione
 Name[en]=Log out
-Comment=Terminare la sessione?
-Exec=sh -c "zenity --question --title='Termina sessione' --text='Terminare la sessione?' --ok-label='Termina sessione' --cancel-label='Annulla' && labwc --exit"
+Comment=Terminare la sessione
+Exec=lumeju-confirm logout
 Icon=system-log-out
 Terminal=false
 Categories=System;

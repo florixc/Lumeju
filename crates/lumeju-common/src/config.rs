@@ -133,6 +133,29 @@ impl Default for MenuSettings {
     }
 }
 
+/// Sezione [session]: azioni di sessione e finestra di conferma (lumeju-confirm).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct SessionSettings {
+    /// Secondi di attesa prima di eseguire da sola l'azione. 0 = esegue subito, senza finestra.
+    pub confirm_seconds: u32,
+    pub logout_command: String,
+    pub reboot_command: String,
+    pub shutdown_command: String,
+}
+
+impl Default for SessionSettings {
+    fn default() -> Self {
+        // `loginctl` esiste sia con systemd-logind sia con elogind.
+        SessionSettings {
+            confirm_seconds: 10,
+            logout_command: "labwc --exit".into(),
+            reboot_command: "loginctl reboot".into(),
+            shutdown_command: "loginctl poweroff".into(),
+        }
+    }
+}
+
 /// Sezione [launcher]: il pulsante Start.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -185,25 +208,45 @@ pub struct PanelConfig {
     pub panel: PanelSettings,
 }
 
+/// Legge common e poi il file del programma, e li fonde (l'ultimo vince).
+fn load_merged<T: serde::de::DeserializeOwned + Default>(dir: &Path, program_conf: &str) -> T {
+    let mut merged = toml::Table::new();
+    for name in [COMMON_CONF, program_conf] {
+        if let Some(t) = read_table(&dir.join(name)) {
+            merge(&mut merged, t);
+        }
+    }
+    match merged.try_into::<T>() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("lumeju: configurazione non valida, uso i predefiniti: {e}");
+            T::default()
+        }
+    }
+}
+
 /// Carica la configurazione del pannello: predefiniti, poi common, poi panel.
 pub fn load_panel() -> PanelConfig {
     load_panel_from(&config_dir())
 }
 
 pub fn load_panel_from(dir: &Path) -> PanelConfig {
-    let mut merged = toml::Table::new();
-    for name in [COMMON_CONF, PANEL_CONF] {
-        if let Some(t) = read_table(&dir.join(name)) {
-            merge(&mut merged, t);
-        }
-    }
-    match merged.try_into::<PanelConfig>() {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("lumeju: configurazione non valida, uso i predefiniti: {e}");
-            PanelConfig::default()
-        }
-    }
+    load_merged(dir, PANEL_CONF)
+}
+
+/// Configurazione di lumeju-confirm: colori, lingua e sezione [session].
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConfirmConfig {
+    pub colors: Palette,
+    pub language: LanguageSettings,
+    pub session: SessionSettings,
+}
+
+pub const CONFIRM_CONF: &str = "lumeju-confirm.conf";
+
+pub fn load_confirm() -> ConfirmConfig {
+    load_merged(&config_dir(), CONFIRM_CONF)
 }
 
 #[cfg(test)]
@@ -241,6 +284,16 @@ mod tests {
         assert!(!c.panel.show_desktop);
         assert_eq!(c.menu.command, "fuzzel");
         assert_eq!(c.panel.show_desktop_icon, "lumeju-show-desktop");
+    }
+
+    #[test]
+    fn session_defaults() {
+        let c: ConfirmConfig = toml::Table::new().try_into().unwrap();
+        assert_eq!(c.session.confirm_seconds, 10);
+        assert_eq!(c.session.shutdown_command, "loginctl poweroff");
+        let c: ConfirmConfig = t("[session]\nconfirm_seconds = 3\n").try_into().unwrap();
+        assert_eq!(c.session.confirm_seconds, 3);
+        assert_eq!(c.session.logout_command, "labwc --exit");
     }
 
     #[test]

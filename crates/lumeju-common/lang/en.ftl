@@ -23,3 +23,12 @@ common-cancel = Cancel
 session-logout = Log out
 session-reboot = Restart
 session-shutdown = Shut down
+
+# --- Confirmation of session actions (lumeju-confirm) ---
+confirm-title-logout = Log out
+confirm-title-reboot = Restart
+confirm-title-shutdown = Shut down
+confirm-text-logout = The session ends in { $seconds } s.
+confirm-text-reboot = The computer restarts in { $seconds } s.
+confirm-text-shutdown = The computer shuts down in { $seconds } s.
+confirm-hint = Enter: confirm    Esc: cancel

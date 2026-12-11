@@ -2,8 +2,8 @@
 Type=Application
 Name=Spegni
 Name[en]=Shut down
-Comment=Spegnere il computer?
-Exec=sh -c "zenity --question --title='Spegni' --text='Spegnere il computer?' --ok-label='Spegni' --cancel-label='Annulla' && loginctl poweroff"
+Comment=Spegnere il computer
+Exec=lumeju-confirm shutdown
 Icon=system-shutdown
 Terminal=false
 Categories=System;

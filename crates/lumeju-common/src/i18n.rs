@@ -128,6 +128,13 @@ impl Translator {
         self.tr_args(id, None)
     }
 
+    /// Testo con una sola variabile numerica (es. `{ $seconds }`).
+    pub fn tr_num(&self, id: &str, name: &str, value: i64) -> String {
+        let mut args = FluentArgs::new();
+        args.set(name, value);
+        self.tr_args(id, Some(&args))
+    }
+
     pub fn tr_args(&self, id: &str, args: Option<&FluentArgs>) -> String {
         for b in &self.bundles {
             if let Some(pattern) = b.get_message(id).and_then(|m| m.value()) {

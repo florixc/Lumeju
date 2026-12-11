@@ -2,7 +2,7 @@
 
 Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
 
-## Stato (v0.4)
+## Stato (v0.5)
 
 `lumeju-panel`: barra in basso con wlr-layer-shell, disegnata con egui su wgpu.
 - Legge `~/.config/lumeju/lumeju-common.conf` e poi `lumeju-panel.conf` (l'ultimo vince).
@@ -23,15 +23,21 @@ Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
 
 ## Menu esterno (fuzzel) e azioni di sessione
 
-    sudo apt install fuzzel zenity
-    mkdir -p ~/.config/fuzzel ~/.local/share/applications
+    sudo apt install fuzzel
+    mkdir -p ~/.config/fuzzel ~/.local/share/applications ~/bin
     cp esempi/fuzzel/fuzzel.ini ~/.config/fuzzel/
     cp esempi/applications/*.desktop ~/.local/share/applications/
+    cp target/release/lumeju-confirm target/release/lumeju-panel ~/bin/
 
 In `lumeju-panel.conf`: `[menu]` con `command = "fuzzel"`. Per cambiare menu basta cambiare
-quella riga e inviare SIGUSR1. Le voci Spegni / Riavvia / Termina sessione sono file `.desktop`
-che chiedono conferma con zenity e poi eseguono `loginctl poweroff`, `loginctl reboot`
-o `labwc --exit` (funzionano sia con systemd sia con elogind).
+quella riga e inviare SIGUSR1.
+
+Le voci Spegni / Riavvia / Termina sessione sono file `.desktop` che lanciano
+`lumeju-confirm shutdown|reboot|logout`: una finestra al centro (senza GTK) con conto alla
+rovescia. Invio o OK eseguono subito, Esc o Annulla escono senza fare nulla, allo scadere
+del conto l'azione viene eseguita. Le impostazioni sono in `[session]` di
+`lumeju-confirm.conf` (esempio in `esempi/`); i comandi usano `loginctl`, che vale sia
+con systemd sia con elogind.
 
 ## labwc: Bloc Num sempre attivo
 
@@ -60,7 +66,7 @@ Serve Rust >= 1.95, quindi rustup (il cargo di Debian trixie è troppo vecchio):
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
     . "$HOME/.cargo/env"
     sudo apt install build-essential pkg-config libwayland-client0 libvulkan1 mesa-vulkan-drivers
-    cargo build --release -p lumeju-panel
+    cargo build --release --workspace
     mkdir -p ~/bin && cp target/release/lumeju-panel ~/bin/
 
 ## Provare

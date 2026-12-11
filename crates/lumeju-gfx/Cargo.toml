@@ -1,0 +1,15 @@
+[package]
+name = "lumeju-gfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Disegno condiviso (egui su wgpu, su superfici Wayland) per i programmi lumeju"
+
+[dependencies]
+lumeju-common = { path = "../lumeju-common" }
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system"] }
+wgpu = "30"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = { version = "0.38", default-features = false }
+pollster = "1"
+raw-window-handle = "0.6"
