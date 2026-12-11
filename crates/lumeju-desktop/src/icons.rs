@@ -38,7 +38,26 @@ impl IconLoader {
             }
         }
         let size = size.min(u16::MAX as u32) as u16;
-        for theme in [self.theme.as_str(), "hicolor"] {
+        // 1) Percorso diretto Papirus: freedesktop_icons a volte cade su hicolor/Adwaita
+        //    (cache vecchia o tema Papirus-Dark) e user-home/user-trash escono bruttarelli.
+        //    Si provano prima i percorsi veri di Papirus / Papirus-Dark / Papirus-Light.
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let mut bases: Vec<PathBuf> = vec![PathBuf::from("/usr/share/icons"), PathBuf::from("/usr/local/share/icons")];
+        if let Some(h) = &home { bases.push(h.join(".local/share/icons")); bases.push(h.join(".icons")); }
+        for theme in [self.theme.as_str(), "Papirus", "Papirus-Dark", "Papirus-Light"] {
+            for base in &bases {
+                for sub in ["places", "apps", "status", "devices", "mimetypes", "actions"] {
+                    for sz in [size.to_string(), "48".to_string(), "64".to_string(), "32".to_string(), "scalable".to_string()] {
+                        for ext in ["svg", "png"] {
+                            let p = base.join(theme).join(&sz).join(sub).join(format!("{name}.{ext}"));
+                            if p.is_file() { return Some(p); }
+                        }
+                    }
+                }
+            }
+        }
+        // 2) freedesktop_icons con tutti i temi Papirus, poi hicolor
+        for theme in [self.theme.as_str(), "Papirus", "Papirus-Dark", "Papirus-Light", "hicolor"] {
             if let Some(p) = freedesktop_icons::lookup(name).with_size(size).with_theme(theme).with_cache().find() {
                 return Some(p);
             }

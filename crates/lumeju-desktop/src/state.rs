@@ -68,6 +68,33 @@ fn display_lines(name: &str) -> Vec<String> {
     lines
 }
 
+/// Icone Papirus per i nomi speciali: un symlink a una cartella NON e` una cartella generica.
+/// Home -> user-home (casetta Papirus), Cestino -> user-trash (cestino Papirus),
+/// Documenti/Scaricati/Immagini/Musica -> folder-documents / folder-download / folder-pictures / folder-music.
+/// Prima Home e Cestino prendevano "folder" e sembravano cartelle generiche bruttarelle.
+fn special_icon(name: &str, target: &PathBuf) -> Option<String> {
+    let n = name.to_ascii_lowercase();
+    // Nome sul Desktop
+    if n == "home" || n == "casa" { return Some("user-home".into()); }
+    if n == "cestino" || n == "trash" || n == "wastebasket" { return Some("user-trash".into()); }
+    if n == "documenti" || n == "documents" { return Some("folder-documents".into()); }
+    if n == "scaricati" || n == "downloads" || n == "download" { return Some("folder-download".into()); }
+    if n == "immagini" || n == "pictures" || n == "images" { return Some("folder-pictures".into()); }
+    if n == "musica" || n == "music" { return Some("folder-music".into()); }
+    if n == "scrivania" || n == "desktop" { return Some("user-desktop".into()); }
+    // Destinazione: symlink a ~ -> Home, symlink a .../Trash -> Cestino
+    let t = target.to_string_lossy().to_ascii_lowercase();
+    if t.ends_with("/trash") || t.ends_with("/trash/files") || t.contains("/trash/") { return Some("user-trash".into()); }
+    if let Some(home) = std::env::var_os("HOME") {
+        let h = home.to_string_lossy().to_ascii_lowercase();
+        if t == h || t == format!("{}/", h) { return Some("user-home".into()); }
+        if t == format!("{}/documenti", h) || t == format!("{}/documents", h) { return Some("folder-documents".into()); }
+        if t == format!("{}/scaricati", h) || t == format!("{}/downloads", h) { return Some("folder-download".into()); }
+        if t == format!("{}/immagini", h) || t == format!("{}/pictures", h) { return Some("folder-pictures".into()); }
+        if t == format!("{}/musica", h) || t == format!("{}/music", h) { return Some("folder-music".into()); }
+    }
+    None
+}
 fn icon_for_file(path: &PathBuf, is_dir: bool) -> String {
     if is_dir { return "folder".into(); }
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -155,9 +182,10 @@ impl State {
                 if is_symlink {
                     let target = std::fs::read_link(&p).unwrap_or_else(|_| PathBuf::from(""));
                     let is_dir = target.is_dir();
-                    items.push(Item { path: p, link, display: display_lines(&name0), name: name0, icon: icon_for_file(&target, is_dir), kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
+                    let icon = special_icon(&name0, &target).unwrap_or_else(|| icon_for_file(&target, is_dir));
+                    items.push(Item { path: p, link, display: display_lines(&name0), name: name0, icon, kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
                 }
-                let is_dir = p.is_dir(); let icon = icon_for_file(&p, is_dir);
+                let is_dir = p.is_dir(); let icon = special_icon(&name0, &p).unwrap_or_else(|| icon_for_file(&p, is_dir));
                 let name = if p.extension().and_then(|e| e.to_str())==Some("desktop") { name0.trim_end_matches(".desktop").to_string() } else { name0 };
                 items.push(Item { path: p, link, display: display_lines(&name), name, icon, kind: Kind::File { is_dir }, is_link: false, x, y });
             }
