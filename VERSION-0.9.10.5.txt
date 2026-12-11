@@ -1,0 +1,1 @@
+Lumeju 0.9.10.5 - esempio config: label_color=white (testo bianco fisso), auto commentata. Wallpaper v6: loghetti 30% colore + 70% blu.
