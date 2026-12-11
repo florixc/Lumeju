@@ -46,8 +46,8 @@ fn main() {
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue).insert(handle.clone()).expect("sorgente Wayland");
-    // Rescan ogni 5 s: se un file appare/sparisce sul desktop, il desktop lo vede senza riavvio.
-    handle.insert_source(Timer::from_duration(std::time::Duration::from_secs(5)), |_, _, app| { app.st.rescan(); app.redraw(); TimeoutAction::ToDuration(std::time::Duration::from_secs(5)) }).expect("timer rescan");
+    // Rescan ogni 10 s: ridisegna SOLO se e' apparso/sparso qualcosa, non sempre.
+    handle.insert_source(Timer::from_duration(std::time::Duration::from_secs(10)), |_, _, app| { if app.st.rescan() { app.redraw(); } TimeoutAction::ToDuration(std::time::Duration::from_secs(10)) }).expect("timer rescan");
     while !app.exit { event_loop.dispatch(None, &mut app).expect("errore nel ciclo di eventi"); }
     drop(app.canvas); drop(app.layer);
 }

@@ -51,7 +51,7 @@ impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
         let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None };
-        st.rescan(); st
+        let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
     pub fn gap(&self) -> f32 { self.cfg.desktop.gap as f32 }
@@ -78,7 +78,7 @@ impl State {
         let (x, y) = (x as u32, y as u32);
         if x<self.cols && y<self.rows { Some((x, y)) } else { None }
     }
-    pub fn rescan(&mut self) {
+    pub fn rescan(&mut self) -> bool {
         let mut saved: HashMap<String, (u32, u32)> = HashMap::new();
         for it in &self.cfg.desktop.items { saved.insert(config::expand_desktop_link(&it.link).to_string_lossy().into_owned(), (it.x, it.y)); }
         let mut items: Vec<Item> = Vec::new();
@@ -117,7 +117,9 @@ impl State {
             loop { if !used.contains(&(nx,ny)) { break; } nx+=1; if nx>=cols { nx=0; ny+=1; } }
             it.x=nx; it.y=ny; used.push((nx,ny)); nx+=1; if nx>=cols { nx=0; ny+=1; }
         }
+        let changed = self.items.len() != items.len() || self.items.iter().zip(items.iter()).any(|(a,b)| a.path != b.path || a.x != b.x || a.y != b.y);
         self.items = items; self.relayout(self.width, self.height);
+        changed
     }
     pub fn relayout(&mut self, w: f32, h: f32) {
         self.width=w; self.height=h; self.cols=self.cols_for(w);
@@ -142,7 +144,13 @@ impl State {
     fn open(&self, idx: usize, admin: bool) { if let Some(cmd)=self.open_command(idx, admin) { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); } }
     pub fn motion(&mut self, x: f32, y: f32) -> Outcome {
         self.pointer=Some((x,y));
-        if self.dragging.is_some() { self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }
+        // Durante il drag ridisegna SOLO se cambia la cella di destinazione.
+        // Prima ridisegnava ad ogni pixel di movimento: in VM software era il collo di bottiglia.
+        if self.dragging.is_some() {
+            let cell = self.cell_at_pos(x,y);
+            if cell == self.drag_cell { return Outcome::None; }
+            self.drag_cell = cell; return Outcome::Redraw;
+        }
         // Inizia trascinamento se premuto e mosso abbastanza.
         if let (Some(p), Some((px,py))) = (self.pressed, self.press_pos) {
             if (px-x).abs()>5.0 || (py-y).abs()>5.0 { self.dragging=Some(p); self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }

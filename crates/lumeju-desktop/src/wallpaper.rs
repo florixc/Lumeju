@@ -102,14 +102,23 @@ impl WallpaperLoader {
         let pw = (w*scale).round().max(1.0) as u32; let ph = (h*scale).round().max(1.0) as u32;
         let key = format!("{}|{}x{}", path.display(), pw, ph);
         if self.key == key { return self.tex.clone(); }
+        // Sfondo scalato UNA volta per questa dimensione (alla partenza / al resize),
+        // poi si riusa sempre la stessa texture. Prima si rileggeva il file anche per la miniatura.
         let img = Self::load(&path, pw, ph)?;
-        let tex = ctx.load_texture("lumeju-wallpaper", img, egui::TextureOptions::LINEAR);
-        // Miniatura per la luminanza locale: 128x72, basta per decidere bianco/nero per etichetta.
-        if let Some(small) = Self::load(&path, 128, 72) {
-            let mut rgba = Vec::with_capacity(small.pixels().len()*4);
-            for p in small.pixels().iter() { rgba.push(p.r()); rgba.push(p.g()); rgba.push(p.b()); rgba.push(p.a()); }
+        // Miniatura 128x72 derivata dall'immagine gia` scalata, senza rileggere il file.
+        {
+            let mut rgba = Vec::with_capacity(128*72*4);
+            let src = &img;
+            for yy in 0..72usize {
+                for xx in 0..128usize {
+                    let sx = xx * src.size[0] / 128; let sy = yy * src.size[1] / 72;
+                    let p = src.pixels[sy * src.size[0] + sx];
+                    rgba.push(p.r()); rgba.push(p.g()); rgba.push(p.b()); rgba.push(p.a());
+                }
+            }
             self.thumb = Some((128, 72, rgba));
-        } else { self.thumb = None; }
+        }
+        let tex = ctx.load_texture("lumeju-wallpaper", img, egui::TextureOptions::LINEAR);
         self.key = key; self.tex = Some(tex.clone()); Some(tex)
     }
 }

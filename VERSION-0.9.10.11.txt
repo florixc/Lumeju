@@ -1,0 +1,1 @@
+Lumeju 0.9.10.11 - perf desktop: sfondo scalato una volta per dimensione + miniatura derivata, troncamento etichette in 1 stima + 2 ritocchi (non per-carattere), drag ridisegna solo se cambia cella, rescan 10s e solo se cambiato.
