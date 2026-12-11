@@ -13,7 +13,7 @@ use lumeju_gfx::{Canvas, Gpu};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState}, delegate_registry,
     output::{OutputHandler, OutputState},
-    reexports::{calloop::{EventLoop, timer::{TimeoutAction, Timer}}, calloop_wayland_source::WaylandSource, client::{globals::registry_queue_init, protocol::{wl_output, wl_pointer, wl_seat, wl_surface}, Connection, QueueHandle}},
+    reexports::{calloop::{EventLoop, timer::{TimeoutAction, Timer}}, calloop_wayland_source::WaylandSource, client::{globals::registry_queue_init, protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface}, Connection, QueueHandle}},
     registry::{ProvidesRegistryState, RegistryState}, registry_handlers,
     seat::{keyboard::{KeyEvent, KeyboardHandler, Keysym}, pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT, BTN_RIGHT}, Capability, SeatHandler, SeatState},
     shell::{wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure}, WaylandSurface},

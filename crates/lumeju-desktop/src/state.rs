@@ -7,7 +7,7 @@ pub enum Kind { Desktop { exec: String, url: String, is_link: bool }, File { is_
 #[derive(Clone, Debug)]
 pub struct Item { pub path: PathBuf, pub link: String, pub name: String, pub icon: String, pub kind: Kind, pub is_link: bool, pub x: u32, pub y: u32 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome { None, Redraw }
+pub enum Outcome { None, Redraw, Close }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CtxAction { Open, OpenAdmin, Props, CloseMenu }
 pub struct State {

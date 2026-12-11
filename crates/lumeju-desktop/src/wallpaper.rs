@@ -34,7 +34,7 @@ impl WallpaperLoader {
             }
         }
         let c = Self::bg_color(cfg);
-        (0.2126*(c.0 as f32/255.0) + 0.7152*(c.1 as f32/255.0) + 0.0722*(c.2 as f32/255.0))
+        0.2126*(c.0 as f32/255.0) + 0.7152*(c.1 as f32/255.0) + 0.0722*(c.2 as f32/255.0)
     }
     /// Luminanza media di TUTTO lo sfondo (versione facile alla Windows: un solo colore per tutte le etichette).
     pub fn luminance_global(&self, cfg: &DesktopConfig) -> f32 {
@@ -78,11 +78,19 @@ impl WallpaperLoader {
             let s = (w as f32 / tree.size().width()).max(h as f32 / tree.size().height());
             let tx = (w as f32 - tree.size().width()*s)/2.0; let ty = (h as f32 - tree.size().height()*s)/2.0;
             resvg::render(&tree, tiny_skia::Transform::from_scale(s,s).post_translate(tx,ty), &mut px.as_mut());
-            return Some(ColorImage::from_rgba_premultiplied([w as usize, h as usize], px.data().to_vec()));
+            return Some(ColorImage::from_rgba_premultiplied([w as usize, h as usize], px.data()));
         }
         let img = image::open(path).ok()?;
-        // Cover: resize_to_fill riempie e ritaglia, senza deformare.
-        let resized = image::imageops::resize_to_fill(&img.to_rgba8(), w.max(1), h.max(1), image::imageops::FilterType::Lanczos3);
+        // Cover: scala per coprire e ritaglia al centro, senza deformare.
+        // (image 0.25 non ha piu` resize_to_fill, lo facciamo con resize + crop.)
+        let rgba0 = img.to_rgba8();
+        let (iw, ih) = (rgba0.width(), rgba0.height());
+        let tw = w.max(1); let th = h.max(1);
+        let s = (tw as f32 / iw as f32).max(th as f32 / ih as f32);
+        let sw = ((iw as f32 * s).ceil() as u32).max(tw); let sh = ((ih as f32 * s).ceil() as u32).max(th);
+        let scaled = image::imageops::resize(&rgba0, sw, sh, image::imageops::FilterType::Lanczos3);
+        let ox = (sw - tw) / 2; let oy = (sh - th) / 2;
+        let resized = image::imageops::crop_imm(&scaled, ox, oy, tw, th).to_image();
         let (rw, rh) = (resized.width() as usize, resized.height() as usize);
         let mut rgba = resized.into_raw();
         // egui vuole premoltiplicato: image da non-premoltiplicato.
@@ -98,8 +106,8 @@ impl WallpaperLoader {
         let tex = ctx.load_texture("lumeju-wallpaper", img, egui::TextureOptions::LINEAR);
         // Miniatura per la luminanza locale: 128x72, basta per decidere bianco/nero per etichetta.
         if let Some(small) = Self::load(&path, 128, 72) {
-            let mut rgba = Vec::with_capacity(small.pixels.len()*4);
-            for p in small.pixels.iter() { rgba.push(p.r()); rgba.push(p.g()); rgba.push(p.b()); rgba.push(p.a()); }
+            let mut rgba = Vec::with_capacity(small.pixels().len()*4);
+            for p in small.pixels().iter() { rgba.push(p.r()); rgba.push(p.g()); rgba.push(p.b()); rgba.push(p.a()); }
             self.thumb = Some((128, 72, rgba));
         } else { self.thumb = None; }
         self.key = key; self.tex = Some(tex.clone()); Some(tex)
