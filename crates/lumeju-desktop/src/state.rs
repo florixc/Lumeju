@@ -428,13 +428,15 @@ impl State {
     }
     pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
         let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
-        // Cestino: trash:/// non e` una cartella vera, xdg-open non lo apre in pcmanfm.
-        // Si apre la cartella vera: ~/.local/share/Trash/files con pcmanfm-qt.
+        // Cestino: trash:/// non e` una cartella vera, xdg-open non lo apre.
+        // Si apre la cartella vera: ~/.local/share/Trash/files con xdg-open.
+        // NIENTE pcmanfm-qt nel codice: xdg-open usa il file manager predefinito
+        // (quello in mimeapps.list per inode/directory). Se togli pcmanfm, funziona lo stesso.
         if self.is_cestino(idx) {
             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("~"));
             let files = home.join(".local/share/Trash/files");
             let _ = std::fs::create_dir_all(&files);
-            return Some(format!("{prefix}pcmanfm-qt {}", shell_quote(&files.to_string_lossy())));
+            return Some(format!("{prefix}xdg-open {}", shell_quote(&files.to_string_lossy())));
         }
         let cmd = match &it.kind {
             Kind::Desktop { exec, url, is_link } => {
