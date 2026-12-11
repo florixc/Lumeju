@@ -57,8 +57,10 @@ impl IconLoader {
         None
     }
 
+    /// Icona pronta da disegnare, rasterizzata a `px` pixel fisici. Vale `None` se non esiste.
     /// Icona pronta da disegnare. Ogni chiamata crea un handle fresco in `ctx`:
-    /// NON si riusa mai un handle vecchio. Vale `None` se l'icona non esiste.
+    /// NON si riusa mai un handle vecchio (ogni Canvas ha il suo Context/Renderer).
+    /// Vale `None` se l'icona non esiste.
     pub fn texture(&mut self, ctx: &egui::Context, name: &str, px: u32) -> Option<egui::TextureHandle> {
         let key = (name.to_string(), px);
         let img = match self.images.get(&key) {

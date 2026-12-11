@@ -15,7 +15,7 @@ mod toplevels;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use bar::{ClockText, WindowView};
+use bar::{ClockText, TrayView, WindowView};
 use chrono::Timelike;
 use egui::Pos2;
 use icons::IconLoader;

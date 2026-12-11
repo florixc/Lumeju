@@ -1,0 +1,9 @@
+[package]
+name = "lumeju-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Demone tray SNI + notifiche per labwc (solo StatusNotifierItem, niente XEmbed)"
+
+[dependencies]
+lumeju-common = { path = "../lumeju-common" }
