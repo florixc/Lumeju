@@ -1,0 +1,1 @@
+Lumeju 0.9.10.12 - luminanza rimossa del tutto: niente thumb, niente campionamento sfondo, label_colors = solo white/black (auto/local vecchi valgono come white).
