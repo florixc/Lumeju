@@ -1,0 +1,208 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Instant;
+use lumeju_common::config::{self, DesktopConfig};
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind { Desktop { exec: String, url: String, is_link: bool }, File { is_dir: bool }, Symlink { target: PathBuf } }
+#[derive(Clone, Debug)]
+pub struct Item { pub path: PathBuf, pub link: String, pub name: String, pub icon: String, pub kind: Kind, pub is_link: bool, pub x: u32, pub y: u32 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome { None, Redraw }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CtxAction { Open, OpenAdmin, Props, CloseMenu }
+pub struct State {
+    pub cfg: DesktopConfig, pub dir: PathBuf, pub items: Vec<Item>, pub cols: u32, pub rows: u32,
+    pub width: f32, pub height: f32, pub pointer: Option<(f32, f32)>, pub hover: Option<usize>,
+    pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
+    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>,
+}
+fn icon_for_file(path: &PathBuf, is_dir: bool) -> String {
+    if is_dir { return "folder".into(); }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "txt"|"md"|"log" => "text-x-generic".into(),
+        "png"|"jpg"|"jpeg"|"gif"|"bmp"|"svg"|"webp" => "image-x-generic".into(),
+        "mp3"|"ogg"|"flac"|"wav" => "audio-x-generic".into(),
+        "mp4"|"mkv"|"webm"|"avi" => "video-x-generic".into(),
+        "pdf" => "application-pdf".into(),
+        "zip"|"tar"|"gz"|"xz"|"7z" => "package-x-generic".into(),
+        "html"|"htm" => "text-html".into(),
+        _ => "text-x-generic".into(),
+    }
+}
+fn parse_desktop(path: &PathBuf) -> Option<(String, String, String, String, bool)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut in_entry = false; let mut ty = String::new(); let mut name = String::new(); let mut icon = String::new(); let mut exec = String::new(); let mut url = String::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') { in_entry = line == "[Desktop Entry]"; continue; }
+        if !in_entry { continue; }
+        if let Some((k, v)) = line.split_once('=') {
+            match k.trim() { "Type" => ty = v.trim().to_string(), "Name" => { if !k.contains('[') { name = v.trim().to_string(); } }, "Icon" => icon = v.trim().to_string(), "Exec" => exec = v.trim().to_string(), "URL" => url = v.trim().to_string(), _ => {} }
+        }
+    }
+    if ty != "Application" && ty != "Link" { return None; }
+    if name.is_empty() { name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(); }
+    Some((name, icon, exec, url, ty == "Link"))
+}
+fn clean_exec(exec: &str) -> String { exec.split_whitespace().filter(|t| !t.starts_with('%')).collect::<Vec<_>>().join(" ") }
+fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
+impl State {
+    pub fn new(cfg: DesktopConfig) -> State {
+        let dir = config::desktop_dir(&cfg.desktop.dir);
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None };
+        st.rescan(); st
+    }
+    pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
+    pub fn gap(&self) -> f32 { self.cfg.desktop.gap as f32 }
+    pub fn margin(&self) -> f32 { 16.0 }
+    pub fn cols_for(&self, w: f32) -> u32 {
+        if self.cfg.desktop.columns > 0 { return self.cfg.desktop.columns; }
+        ((w - self.margin()*2.0 + self.gap()) / (self.tile()+self.gap())).floor().max(1.0) as u32
+    }
+    pub fn cell_rect(&self, x: u32, y: u32) -> (f32, f32, f32, f32) {
+        let t = self.tile(); let g = self.gap();
+        (self.margin()+x as f32*(t+g), self.margin()+y as f32*(t+g), t, t)
+    }
+    pub fn item_at_pos(&self, px: f32, py: f32) -> Option<usize> {
+        for (i, it) in self.items.iter().enumerate() {
+            let (x, y, w, h) = self.cell_rect(it.x, it.y);
+            if px>=x && px<x+w && py>=y && py<y+h { return Some(i); }
+        }
+        None
+    }
+    pub fn cell_at_pos(&self, px: f32, py: f32) -> Option<(u32, u32)> {
+        let t = self.tile()+self.gap();
+        let x = ((px-self.margin())/t).floor(); let y = ((py-self.margin())/t).floor();
+        if x<0.0 || y<0.0 { return None; }
+        let (x, y) = (x as u32, y as u32);
+        if x<self.cols && y<self.rows { Some((x, y)) } else { None }
+    }
+    pub fn rescan(&mut self) {
+        let mut saved: HashMap<String, (u32, u32)> = HashMap::new();
+        for it in &self.cfg.desktop.items { saved.insert(config::expand_desktop_link(&it.link).to_string_lossy().into_owned(), (it.x, it.y)); }
+        let mut items: Vec<Item> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&self.dir) {
+            let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect(); paths.sort();
+            for p in paths {
+                let name0 = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                if name0.starts_with('.') { continue; }
+                let is_symlink = std::fs::symlink_metadata(&p).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+                let link = config::compact_desktop_link(&p);
+                let (x, y) = saved.get(&p.to_string_lossy().into_owned()).copied().unwrap_or((u32::MAX, u32::MAX));
+                // .desktop anche se e` un symlink: e` proprio cosi` che "Aggiungi al desktop" del menu
+                // li crea (symlink a /usr/share/applications/*.desktop). read_to_string segue
+                // il symlink, quindi parse_desktop legge il file vero. is_link = symlink oppure Link.
+                if p.extension().and_then(|e| e.to_str())==Some("desktop") {
+                    if let Some((name, icon, exec, url, is_link_entry)) = parse_desktop(&p) {
+                        let icon = if icon.is_empty() { "application-x-executable".to_string() } else { icon };
+                        let is_link = is_symlink || is_link_entry;
+                        items.push(Item { path: p, link, name, icon, kind: Kind::Desktop { exec: clean_exec(&exec), url, is_link: is_link_entry }, is_link, x, y }); continue;
+                    }
+                }
+                if is_symlink {
+                    let target = std::fs::read_link(&p).unwrap_or_else(|_| PathBuf::from(""));
+                    let is_dir = target.is_dir();
+                    items.push(Item { path: p, link, name: name0, icon: icon_for_file(&target, is_dir), kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
+                }
+                let is_dir = p.is_dir(); let icon = icon_for_file(&p, is_dir);
+                let name = if p.extension().and_then(|e| e.to_str())==Some("desktop") { name0.trim_end_matches(".desktop").to_string() } else { name0 };
+                items.push(Item { path: p, link, name, icon, kind: Kind::File { is_dir }, is_link: false, x, y });
+            }
+        }
+        let mut used: Vec<(u32,u32)> = items.iter().filter(|i| i.x!=u32::MAX).map(|i| (i.x, i.y)).collect();
+        let cols = self.cols.max(1); let mut nx=0u32; let mut ny=0u32;
+        for it in items.iter_mut() {
+            if it.x!=u32::MAX { continue; }
+            loop { if !used.contains(&(nx,ny)) { break; } nx+=1; if nx>=cols { nx=0; ny+=1; } }
+            it.x=nx; it.y=ny; used.push((nx,ny)); nx+=1; if nx>=cols { nx=0; ny+=1; }
+        }
+        self.items = items; self.relayout(self.width, self.height);
+    }
+    pub fn relayout(&mut self, w: f32, h: f32) {
+        self.width=w; self.height=h; self.cols=self.cols_for(w);
+        self.rows=((h-self.margin()*2.0+self.gap())/(self.tile()+self.gap())).floor().max(1.0) as u32;
+    }
+    fn save(&self) {
+        let v: Vec<(u32,u32,String)> = self.items.iter().map(|i| (i.x, i.y, i.link.clone())).collect();
+        config::save_desktop_items(&v);
+    }
+    pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
+        let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
+        let cmd = match &it.kind {
+            Kind::Desktop { exec, url, is_link } => {
+                if *is_link && !url.is_empty() { format!("{prefix}xdg-open {}", shell_quote(url)) }
+                else if !exec.is_empty() { format!("{prefix}{exec}") } else { return None; }
+            }
+            Kind::File { .. } => format!("{prefix}xdg-open {}", shell_quote(&it.path.to_string_lossy())),
+            Kind::Symlink { target } => { let p = if target.is_absolute() { target.clone() } else { it.path.clone() }; format!("{prefix}xdg-open {}", shell_quote(&p.to_string_lossy())) }
+        };
+        Some(cmd)
+    }
+    fn open(&self, idx: usize, admin: bool) { if let Some(cmd)=self.open_command(idx, admin) { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); } }
+    pub fn motion(&mut self, x: f32, y: f32) -> Outcome {
+        self.pointer=Some((x,y));
+        if self.dragging.is_some() { self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }
+        // Inizia trascinamento se premuto e mosso abbastanza.
+        if let (Some(p), Some((px,py))) = (self.pressed, self.press_pos) {
+            if (px-x).abs()>5.0 || (py-y).abs()>5.0 { self.dragging=Some(p); self.drag_cell=self.cell_at_pos(x,y); return Outcome::Redraw; }
+        }
+        let h=self.item_at_pos(x,y); if h!=self.hover { self.hover=h; return Outcome::Redraw; }
+        Outcome::None
+    }
+    pub fn leave(&mut self) -> Outcome { self.pointer=None; self.hover=None; Outcome::Redraw }
+    pub fn press(&mut self, x: f32, y: f32, right: bool) -> Outcome {
+        if let Some((idx, mx, my)) = self.ctx {
+            let (rx, ry, rw, rh) = self.ctx_rect(mx, my);
+            if x>=rx && x<rx+rw && y>=ry && y<ry+rh { if let Some(a)=self.ctx_action_at(x, y, mx, my) { return self.do_ctx(idx, a); } }
+            self.ctx=None; return Outcome::Redraw;
+        }
+        if self.props.is_some() { if !self.in_props(x,y) { self.props=None; return Outcome::Redraw; } return Outcome::None; }
+        if right { if let Some(i)=self.item_at_pos(x,y) { self.ctx=Some((i,x,y)); return Outcome::Redraw; } return Outcome::None; }
+        if let Some(i)=self.item_at_pos(x,y) {
+            let now=Instant::now();
+            let is_double=self.pressed==Some(i) && self.press_at.map(|t| now.duration_since(t).as_millis()<400).unwrap_or(false) && self.press_pos.map(|(px,py)| (px-x).abs()<6.0 && (py-y).abs()<6.0).unwrap_or(false);
+            self.pressed=Some(i); self.press_at=Some(now); self.press_pos=Some((x,y));
+            if is_double { self.pressed=None; self.open(i,false); return Outcome::Redraw; }
+        }
+        Outcome::None
+    }
+    pub fn release(&mut self, _x: f32, _y: f32) -> Outcome {
+        if let Some(d)=self.dragging.take() {
+            if let Some((tx,ty))=self.drag_cell.take() {
+                let (sx,sy)=(self.items[d].x, self.items[d].y);
+                if (sx,sy)!=(tx,ty) {
+                    if let Some(b)=self.items.iter().position(|o| o.x==tx && o.y==ty) { self.items[b].x=sx; self.items[b].y=sy; }
+                    self.items[d].x=tx; self.items[d].y=ty; self.save();
+                }
+            }
+            return Outcome::Redraw;
+        }
+        self.pressed=None; Outcome::None
+    }
+    pub fn ctx_rect(&self, mx: f32, my: f32) -> (f32, f32, f32, f32) {
+        let w=220.0f32; let h=4.0*28.0;
+        let x=if mx+w>self.width-8.0 { (self.width-8.0-w).max(0.0) } else { mx };
+        let y=if my+h>self.height-8.0 { (self.height-8.0-h).max(0.0) } else { my };
+        (x,y,w,h)
+    }
+    fn ctx_action_at(&self, x: f32, y: f32, mx: f32, my: f32) -> Option<CtxAction> {
+        let (rx, ry, _, _) = self.ctx_rect(mx, my); let _ = x;
+        match ((y-ry)/28.0).floor() as i32 { 0=>Some(CtxAction::Open), 1=>Some(CtxAction::OpenAdmin), 2=>Some(CtxAction::Props), 3=>Some(CtxAction::CloseMenu), _=>None }
+    }
+    fn do_ctx(&mut self, idx: usize, a: CtxAction) -> Outcome {
+        self.ctx=None;
+        match a { CtxAction::Open=>self.open(idx,false), CtxAction::OpenAdmin=>self.open(idx,true), CtxAction::Props=>self.props=Some(idx), CtxAction::CloseMenu=>{} }
+        Outcome::Redraw
+    }
+    fn in_props(&self, x: f32, y: f32) -> bool {
+        let (w,h)=(360.0f32,200.0f32); let (rx,ry)=((self.width-w)/2.0,(self.height-h)/2.0);
+        x>=rx && x<rx+w && y>=ry && y<ry+h
+    }
+    pub fn close_props(&mut self) -> Outcome { self.props=None; Outcome::Redraw }
+    pub fn key_escape(&mut self) -> Outcome {
+        if self.props.is_some() { return self.close_props(); }
+        if self.ctx.is_some() { self.ctx=None; return Outcome::Redraw; }
+        Outcome::None
+    }
+}

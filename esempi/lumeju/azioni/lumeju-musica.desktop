@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Musica
+Icon=folder-music
+Exec=xdg-open ~/Musica
+Categories=Utility;

@@ -546,6 +546,83 @@ pub struct StartupSettings { pub items: Vec<String>, pub item: BTreeMap<String, 
 pub struct StartupConfig { pub startup: StartupSettings, }
 pub fn load_startup() -> StartupConfig { load_merged(&config_dir(), STARTUP_CONF) }
 
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct DesktopItem { pub x: u32, pub y: u32, pub link: String }
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct DesktopSettings {
+    pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String,
+    pub items: Vec<DesktopItem>,
+}
+impl Default for DesktopSettings {
+    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), items: Vec::new() } }
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig { pub colors: Palette, pub icons: IconSettings, pub language: LanguageSettings, pub desktop: DesktopSettings }
+pub fn load_desktop() -> DesktopConfig { load_merged(&config_dir(), DESKTOP_CONF) }
+fn parse_user_dirs(text: &str, home: &Path) -> Option<PathBuf> {
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("XDG_DESKTOP_DIR=") else { continue };
+        let rest = rest.trim().trim_matches('"');
+        if rest.is_empty() { return None; }
+        if let Some(r) = rest.strip_prefix("$HOME/") { return Some(home.join(r)); }
+        if rest.starts_with('/') { return Some(PathBuf::from(rest)); }
+        return None;
+    }
+    None
+}
+pub fn desktop_dir(cfg_dir: &str) -> PathBuf {
+    if !cfg_dir.trim().is_empty() { return expand_tilde(cfg_dir.trim()); }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let conf = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".config"));
+    if let Ok(t) = std::fs::read_to_string(conf.join("user-dirs.dirs")) {
+        if let Some(p) = parse_user_dirs(&t, &home) { return p; }
+    }
+    home.join("Desktop")
+}
+pub fn expand_desktop_link(link: &str) -> PathBuf {
+    if let Some(rest) = link.strip_prefix("~/") {
+        if let Some(h) = std::env::var_os("HOME") { return PathBuf::from(h).join(rest); }
+    }
+    PathBuf::from(link)
+}
+pub fn compact_desktop_link(path: &Path) -> String {
+    if let Some(h) = std::env::var_os("HOME") {
+        if let Ok(rest) = path.strip_prefix(&h) { return format!("~/{}", rest.to_string_lossy()); }
+    }
+    path.to_string_lossy().into_owned()
+}
+pub fn save_desktop_items(items: &[(u32, u32, String)]) {
+    let path = config_dir().join(DESKTOP_CONF);
+    let orig = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut kept: Vec<String> = Vec::new();
+    let mut it = orig.lines().peekable();
+    let mut skipping = false;
+    while let Some(l) = it.next() {
+        let tt = l.trim();
+        if tt == "[[desktop.items]]" { skipping = true; continue; }
+        if skipping {
+            if tt.starts_with('[') { skipping = false; kept.push(l.to_string()); }
+            continue;
+        }
+        kept.push(l.to_string());
+    }
+    let mut out = kept;
+    if !out.is_empty() { out.push(String::new()); }
+    for (x, y, link) in items {
+        out.push("[[desktop.items]]".to_string());
+        out.push(format!("x = {x}"));
+        out.push(format!("y = {y}"));
+        out.push(format!("link = \"{}\"", link.replace('\\', "\\\\").replace('"', "\\\"")));
+        out.push(String::new());
+    }
+    let _ = std::fs::create_dir_all(config_dir());
+    let _ = std::fs::write(&path, out.join("\n"));
+}
 pub fn load_calendar() -> CalendarConfig {
     load_merged(&config_dir(), CALENDAR_CONF)
 }
