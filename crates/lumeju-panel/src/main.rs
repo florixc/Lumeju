@@ -15,7 +15,7 @@ mod toplevels;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use bar::{ClockText, WindowView};
+use bar::{ClockText, TrayView, WindowView};
 use chrono::Timelike;
 use egui::Pos2;
 use icons::IconLoader;
@@ -161,8 +161,6 @@ fn main() {
         tray_mtime: None,
     };
 
-    app.ensure_tray_daemon();
-    app.reload_tray();
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue)
@@ -196,6 +194,8 @@ fn main() {
             }
         })
         .expect("canale del pannello rapido");
+    // Tray: rileggi tray-items.txt ogni secondo.
+    handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, app| { app.reload_tray(); TimeoutAction::ToDuration(Duration::from_secs(1)) }).expect("timer della tray");
     // Orologio: ridisegna all'inizio di ogni minuto, mai di più.
     handle
         .insert_source(Timer::from_duration(until_next_minute()), |_, _, app| {
@@ -203,13 +203,6 @@ fn main() {
             TimeoutAction::ToDuration(until_next_minute())
         })
         .expect("timer dell'orologio");
-    // Tray: ricarica le icone da lumeju-tray ogni secondo (solo se il file cambia).
-    handle
-        .insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, app| {
-            app.reload_tray();
-            TimeoutAction::ToDuration(Duration::from_secs(1))
-        })
-        .expect("timer della tray");
 
     while !app.exit {
         event_loop.dispatch(None, &mut app).expect("errore nel ciclo di eventi");
@@ -266,9 +259,7 @@ struct App {
     shield: Option<Shield>,
     /// Comando del menu da lanciare appena lo scudo è pronto (così il menu sta sopra).
     pending_menu: Option<String>,
-    /// Voci tray lette dal file di stato di lumeju-tray.
     tray: Vec<TrayView>,
-    /// Ultima modifica del file di stato tray vista (per ricaricare solo se cambia).
     tray_mtime: Option<std::time::SystemTime>,
 }
 
@@ -279,7 +270,7 @@ impl App {
     }
 
     fn layout(&self) -> layout::Layout {
-        layout::compute(&self.cfg, self.width as f32, self.height as f32, self.visible().len(), self.tray.len())
+        layout::compute_tray(&self.cfg, self.width as f32, self.height as f32, self.visible().len(), self.tray.len())
     }
 
     pub(crate) fn redraw(&mut self) {
@@ -306,10 +297,9 @@ impl App {
         let clock = ClockText { time: now.format("%H:%M").to_string(), date: now.format("%d/%m/%y").to_string() };
         let (scale, hover) = (self.scale, self.hover);
         self.layer.wl_surface().set_buffer_scale(scale);
-        let tray: Vec<TrayView> = self.tray.iter().map(|v| TrayView { id: v.id.clone(), icon: v.icon.clone(), tooltip: v.tooltip.clone() }).collect();
         let (cfg, icons) = (&self.cfg, &mut self.icons);
         self.bar.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| {
-            bar::draw(ui, cfg, &lay, &views, icons, hover, &clock, &tray, scale as f32)
+            bar::draw(ui, cfg, &lay, &views, &self.tray, icons, hover, &clock, scale as f32)
         });
     }
 
@@ -352,48 +342,10 @@ impl App {
                     w.handle.activate(seat);
                 }
             }
+            Target::Tray(i) => self.tray_activate(i),
             Target::ShowDesktop => self.toggle_show_desktop(),
             Target::Start => self.toggle_start_menu(),
             Target::Clock => self.toggle_calendar(),
-            Target::Tray(i) => self.tray_click(i),
-        }
-    }
-
-    /// Ricarica le voci tray dal file di stato di lumeju-tray (se cambiato).
-    fn reload_tray(&mut self) {
-        let path = lumeju_common::config::state_dir().join("tray-items.txt");
-        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if mtime == self.tray_mtime { return; }
-        self.tray_mtime = mtime;
-        let mut items = Vec::new();
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            for line in text.lines() {
-                let f: Vec<&str> = line.split(" | ").collect();
-                if f.len() >= 3 { items.push(TrayView { id: f[0].to_string(), icon: f[1].to_string(), tooltip: f[2].to_string() }); }
-            }
-        }
-        if items.len() != self.tray.len() || items.iter().zip(&self.tray).any(|(a, b)| a.id != b.id || a.icon != b.icon) {
-            self.tray = items;
-            self.redraw();
-        }
-    }
-
-    /// Se il file di stato tray è vecchio/assente, lancia il demone (una sola volta).
-    fn ensure_tray_daemon(&mut self) {
-        let path = lumeju_common::config::state_dir().join("tray-items.txt");
-        let fresh = std::fs::metadata(&path).and_then(|m| m.modified()).map(|m| m.elapsed().map(|e| e.as_secs() < 10).unwrap_or(false)).unwrap_or(false);
-        if fresh { return; }
-        use std::process::{Command, Stdio};
-        let _ = Command::new("lumeju-tray").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    }
-
-    /// Clic sinistro su un'icona tray: lo gira al demone, che lancia il programma
-    /// associato (wifi/bluetooth/audio) o chiama Activate sull'Item SNI vero.
-    fn tray_click(&mut self, i: usize) {
-        if let Some(item) = self.tray.get(i) {
-            let id = item.id.clone();
-            use std::process::{Command, Stdio};
-            let _ = Command::new("lumeju-tray").arg("--activate").arg(&id).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         }
     }
 
@@ -501,6 +453,62 @@ impl App {
         }
     }
 
+
+    fn reload_tray(&mut self) {
+        let path = config::state_dir().join("tray-items.txt");
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if mtime == self.tray_mtime { return; }
+        self.tray_mtime = mtime;
+        let mut out = Vec::new();
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            for line in text.lines() {
+                let f: Vec<&str> = line.split(" | ").collect();
+                if f.len() >= 3 { out.push(TrayView { id: f[0].to_string(), icon: f[1].to_string(), tooltip: f[2].to_string() }); }
+            }
+        }
+        let changed = out.iter().map(|v| v.id.clone()).collect::<Vec<_>>() != self.tray.iter().map(|v| v.id.clone()).collect::<Vec<_>>();
+        self.tray = out;
+        if changed { self.redraw(); }
+    }
+    fn tray_activate(&self, i: usize) {
+        let Some(tv) = self.tray.get(i) else { return; };
+        let id = tv.id.clone();
+        let _ = std::process::Command::new("lumeju-tray").arg("--activate").arg(id).spawn();
+    }
+    fn launch_exec_exists(app_id: &str) -> bool {
+        let mut dirs = Vec::new();
+        if let Some(h) = std::env::var_os("HOME") { dirs.push(std::path::PathBuf::from(h).join(".local/share/applications")); }
+        dirs.push(std::path::PathBuf::from("/usr/local/share/applications"));
+        dirs.push(std::path::PathBuf::from("/usr/share/applications"));
+        for dir in &dirs {
+            for cand in [format!("{app_id}.desktop"), format!("{}.desktop", app_id.to_lowercase())] {
+                if let Ok(text) = std::fs::read_to_string(dir.join(cand)) { if text.lines().any(|l| l.starts_with("Exec=")) { return true; } }
+            }
+        }
+        false
+    }
+    fn launch_new_window(app_id: &str) -> Option<String> {
+        let mut dirs = Vec::new();
+        if let Some(h) = std::env::var_os("HOME") { dirs.push(std::path::PathBuf::from(h).join(".local/share/applications")); }
+        if let Ok(d) = std::env::var("XDG_DATA_DIRS") { for s in d.split(':') { if !s.is_empty() { dirs.push(std::path::PathBuf::from(s).join("applications")); } } }
+        else { dirs.push(std::path::PathBuf::from("/usr/local/share/applications")); dirs.push(std::path::PathBuf::from("/usr/share/applications")); }
+        for dir in &dirs {
+            for cand in [format!("{app_id}.desktop"), format!("{}.desktop", app_id.to_lowercase())] {
+                if let Ok(text) = std::fs::read_to_string(dir.join(cand)) {
+                    for line in text.lines() {
+                        if let Some(exec) = line.strip_prefix("Exec=") {
+                            let mut cmd = String::new(); let mut chars = exec.chars().peekable();
+                            while let Some(c) = chars.next() { if c == '%' { let _ = chars.next(); continue; } cmd.push(c); }
+                            let cmd = cmd.trim().to_string();
+                            if !cmd.is_empty() { let _ = std::process::Command::new("sh").arg("-c").arg(format!("exec {cmd}")).spawn(); return Some(cmd); }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Rilegge la configurazione (su SIGUSR1) e la applica subito.
     fn reload(&mut self) {
         let new = config::load_panel();
@@ -560,6 +568,8 @@ impl App {
             items.push(MenuItem { label: self.tr.tr("panel-window-minimize"), action: MenuAction::WindowMinimize(handle.clone()) });
         }
         items.push(MenuItem { label: self.tr.tr("panel-window-close"), action: MenuAction::WindowClose(handle) });
+        let app_id = w.app_id.clone();
+        if Self::launch_exec_exists(&app_id) { items.push(MenuItem { label: self.tr.tr("panel-window-new-window"), action: MenuAction::WindowNewWindow(app_id) }); }
         self.open_menu(qh, lay.apps[i], items, serial);
     }
 
@@ -732,6 +742,7 @@ impl App {
             }
             MenuAction::WindowMinimize(h) => h.set_minimized(),
             MenuAction::WindowClose(h) => h.close(),
+            MenuAction::WindowNewWindow(app_id) => { let _ = Self::launch_new_window(&app_id); }
         }
     }
 }

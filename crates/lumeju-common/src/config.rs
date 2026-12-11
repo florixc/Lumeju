@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -12,6 +13,7 @@ pub const DESKTOP_CONF: &str = "lumeju-desktop.conf";
 pub const MENU_CONF: &str = "lumeju-menu.conf";
 pub const CALENDAR_CONF: &str = "lumeju-calendar.conf";
 pub const TRAY_CONF: &str = "lumeju-tray.conf";
+pub const STARTUP_CONF: &str = "lumeju-common.conf";
 
 /// ~/.config/lumeju (rispetta XDG_CONFIG_HOME).
 pub fn config_dir() -> PathBuf {
@@ -129,11 +131,13 @@ impl Default for LanguageSettings {
 pub struct MenuSettings {
     /// Comando lanciato dal clic sinistro su Start (es. "lumeju-menu"). Vuoto = nessuna azione.
     pub command: String,
+    /// Ogni quanti secondi il menu ricontrolla le app installate mentre e aperto. 0 = mai.
+    pub rescan_secs: u64,
 }
 
 impl Default for MenuSettings {
     fn default() -> Self {
-        MenuSettings { command: "lumeju-menu".into() }
+        MenuSettings { command: "lumeju-menu".into(), rescan_secs: 2 }
     }
 }
 
@@ -212,98 +216,7 @@ pub struct PanelConfig {
     pub calendar: CalendarSettings,
     pub panel: PanelSettings,
     pub quick: QuickSettings,
-    pub tray: TraySettings,
 }
-
-
-// ---- Tray (SNI) ----
-// Le associazioni icona -> programma stanno in lumeju-common.conf, sezione [tray].
-// lumeju-tray.conf le sovrascrive: l'ultimo vince (regola comune a tutti i programmi).
-
-/// Definizione di una voce tray associata: come si scrive in `[tray.item.<nome>]`.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct TrayItemDef {
-    /// Nome icona (tema freedesktop) o percorso assoluto.
-    pub icon: Option<String>,
-    /// Etichetta mostrata nel tooltip.
-    pub label: Option<String>,
-    /// Comando lanciato col clic sinistro. Vuoto = nessun programma (solo SNI).
-    pub command: Option<String>,
-    /// Programma che deve esistere nel PATH per mostrare la voce; None = sempre.
-    pub needs: Option<String>,
-}
-
-/// Sezione [tray].
-#[derive(Clone, Debug, Deserialize)]
-#[serde(default)]
-pub struct TraySettings {
-    /// Voci da mostrare, nell'ordine. Quelle SNI reali si aggiungono dopo, da sole.
-    pub items: Vec<String>,
-    pub item: std::collections::BTreeMap<String, TrayItemDef>,
-}
-
-impl Default for TraySettings {
-    fn default() -> Self {
-        TraySettings {
-            items: ["wifi", "bluetooth", "audio"].iter().map(|s| s.to_string()).collect(),
-            item: std::collections::BTreeMap::new(),
-        }
-    }
-}
-
-/// Voce tray pronta: valori predefiniti + override da config.
-#[derive(Clone, Debug)]
-pub struct TrayItem {
-    pub id: String,
-    pub icon: String,
-    pub label: String,
-    pub command: String,
-    pub needs: Option<String>,
-}
-
-fn ts(x: &str) -> Option<String> { Some(x.to_string()) }
-
-/// Voci predefinite: i programmi piu' usati nelle distribuzioni.
-/// - wifi/rete: NetworkManager -> `nm-connection-editor` (l'editor grafico di
-///   NetworkManager; `nm-applet` e' solo l'icona, e se gira gia' compare da sola via SNI).
-/// - bluetooth: Blueman -> `blueman-manager` (il gestore; `blueman-applet` e' l'icona SNI).
-/// - audio: PipeWire/PulseAudio -> `pavucontrol` (il controllo volume piu' diffuso;
-///   alternativa PipeWire: `pwvucontrol`, si puo' mettere in [tray.item.audio] command).
-pub fn tray_builtin(id: &str) -> Option<TrayItemDef> {
-    let d = TrayItemDef::default();
-    Some(match id {
-        "wifi" => TrayItemDef { icon: ts("network-wireless"), label: ts("Rete / Wi-Fi"), command: ts("nm-connection-editor"), needs: ts("nm-connection-editor"), ..d },
-        "bluetooth" => TrayItemDef { icon: ts("bluetooth"), label: ts("Bluetooth"), command: ts("blueman-manager"), needs: ts("blueman-manager"), ..d },
-        "audio" => TrayItemDef { icon: ts("audio-volume-high"), label: ts("Audio"), command: ts("pavucontrol"), needs: ts("pavucontrol"), ..d },
-        _ => return None,
-    })
-}
-
-/// Risolve [tray]: predefiniti + override. `command` vuoto = voce solo SNI.
-pub fn tray_resolve(q: &TraySettings) -> Vec<TrayItem> {
-    q.items.iter().filter_map(|id| {
-        let base = tray_builtin(id).unwrap_or_default();
-        let over = q.item.get(id);
-        let icon = over.and_then(|o| o.icon.clone()).or(base.icon).unwrap_or_else(|| id.to_string());
-        let label = over.and_then(|o| o.label.clone()).or(base.label).unwrap_or_else(|| id.to_string());
-        let command = over.and_then(|o| o.command.clone()).or(base.command).unwrap_or_default();
-        let needs = over.and_then(|o| o.needs.clone()).or(base.needs);
-        Some(TrayItem { id: id.clone(), icon, label, command, needs })
-    }).collect()
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct TrayConfig {
-    pub colors: Palette,
-    pub icons: IconSettings,
-    pub language: LanguageSettings,
-    pub tray: TraySettings,
-}
-
-/// Carica lumeju-common.conf e poi lumeju-tray.conf (l'ultimo vince).
-pub fn load_tray() -> TrayConfig { load_merged(&config_dir(), TRAY_CONF) }
 
 /// Legge common e poi il file del programma, e li fonde (l'ultimo vince).
 fn load_merged<T: serde::de::DeserializeOwned + Default>(dir: &Path, program_conf: &str) -> T {
@@ -535,6 +448,7 @@ pub struct MenuConfig {
     pub colors: Palette,
     pub icons: IconSettings,
     pub language: LanguageSettings,
+    pub menu: MenuSettings,
     pub grid: GridSettings,
     pub window: MenuWindowSettings,
     pub launch: LaunchSettings,
@@ -604,6 +518,33 @@ pub struct CalendarConfig {
     pub language: LanguageSettings,
     pub calendar: CalendarSettings,
 }
+
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TrayItemSettings { pub icon: String, pub label: String, pub command: String, pub needs: Option<String>, }
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TraySettings { pub items: Vec<String>, pub item: BTreeMap<String, TrayItemSettings>, }
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TrayConfig { pub tray: TraySettings, }
+#[derive(Clone, Debug)]
+pub struct TrayResolved { pub id: String, pub icon: String, pub label: String, pub command: String, pub needs: Option<String>, }
+pub fn tray_resolve(tray: &TraySettings) -> Vec<TrayResolved> {
+    tray.items.iter().filter_map(|id| { let it = tray.item.get(id)?; Some(TrayResolved { id: id.clone(), icon: it.icon.clone(), label: if it.label.is_empty() { id.clone() } else { it.label.clone() }, command: it.command.clone(), needs: it.needs.clone() }) }).collect()
+}
+pub fn load_tray() -> TrayConfig { load_merged(&config_dir(), TRAY_CONF) }
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct StartupItemSettings { pub command: String, pub delay_secs: u64, }
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct StartupSettings { pub items: Vec<String>, pub item: BTreeMap<String, StartupItemSettings>, }
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct StartupConfig { pub startup: StartupSettings, }
+pub fn load_startup() -> StartupConfig { load_merged(&config_dir(), STARTUP_CONF) }
 
 pub fn load_calendar() -> CalendarConfig {
     load_merged(&config_dir(), CALENDAR_CONF)

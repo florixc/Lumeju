@@ -18,7 +18,6 @@ pub enum Target {
     Window(usize),
     Clock,
     ShowDesktop,
-    /// Indice nella zona tray (icone SNI / associate).
     Tray(usize),
 }
 
@@ -30,7 +29,9 @@ pub struct Layout {
     pub show_desktop: Option<Rect>,
 }
 
-pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize, n_tray: usize) -> Layout {
+pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> Layout { compute_tray(cfg, width, height, n_windows, 0) }
+
+pub fn compute_tray(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize, n_tray: usize) -> Layout {
     let bar = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
     let h = height;
 
@@ -40,21 +41,13 @@ pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize, n_t
         .show_desktop
         .then(|| Rect::from_min_size(Pos2::new(bar.right() - h, bar.top()), vec2(h, h)));
     let right_edge = show_desktop.map_or(bar.right(), |r| r.left());
-    let clock = Rect::from_min_max(
-        Pos2::new(right_edge - CLOCK_W, bar.top()),
-        Pos2::new(right_edge, bar.bottom()),
-    );
-    // Zona tray: un quadrato per icona, subito a sinistra dell'orologio.
+    let tray_w = n_tray as f32 * h;
+    let tray_right = right_edge - CLOCK_W;
+    let tray_left = (tray_right - tray_w).max(0.0);
+    let clock = Rect::from_min_max(Pos2::new(tray_right, bar.top()), Pos2::new(right_edge, bar.bottom()));
     let mut tray = Vec::new();
-    {
-        let mut x = clock.left();
-        for _ in 0..n_tray {
-            x -= h;
-            tray.push(Rect::from_min_size(Pos2::new(x, bar.top()), vec2(h, h)));
-        }
-        tray.reverse();
-    }
-    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(tray.first().map_or(clock.left(), |r| r.left()), bar.bottom()));
+    for i in 0..n_tray { tray.push(Rect::from_min_size(Pos2::new(tray_left + i as f32 * h, bar.top()), vec2(h, h))); }
+    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(tray_left, bar.bottom()));
 
     let mut apps = Vec::with_capacity(n_windows);
     if n_windows > 0 {
@@ -89,9 +82,7 @@ impl Layout {
         if self.clock.contains(p) {
             return Some(Target::Clock);
         }
-        if let Some(i) = self.tray.iter().position(|r| r.contains(p)) {
-            return Some(Target::Tray(i));
-        }
+        if let Some(i) = self.tray.iter().position(|r| r.contains(p)) { return Some(Target::Tray(i)); }
         self.apps.iter().position(|r| r.contains(p)).map(Target::Window)
     }
 }
