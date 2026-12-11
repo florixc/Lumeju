@@ -76,6 +76,12 @@ pub enum Alignment {
     Right,
 }
 
+/// Modalita panel: task / icons / hybrid (default Hybrid). Hybrid = lanciatori + puntini.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelMode { Task, Icons, Hybrid }
+impl Default for PanelMode { fn default() -> Self { PanelMode::Hybrid } }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GroupWindows {

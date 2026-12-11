@@ -1,1 +1,1 @@
-Lumeju 0.9.10.37 - default inglese
+Lumeju 0.9.10.38 - panel ibrido base
