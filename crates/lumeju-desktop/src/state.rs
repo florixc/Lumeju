@@ -177,7 +177,11 @@ impl State {
         self.width=w; self.height=h; self.cols=self.cols_for(w);
         self.rows=((h-self.margin()*2.0+self.gap())/(self.tile()+self.gap())).floor().max(1.0) as u32;
     }
-    fn save(&self) {
+    fn save(&mut self) {
+        // PRIMA si aggiorna la cfg in memoria, POI si scrive il file.
+        // rescan() legge le posizioni da self.cfg, non dal file: se non aggiorni la cfg,
+        // il rescan ogni 10s rimette le icone alle posizioni vecchie ("tornate alla base").
+        self.cfg.desktop.items = self.items.iter().map(|i| config::DesktopItem { x: i.x, y: i.y, link: i.link.clone() }).collect();
         let v: Vec<(u32,u32,String)> = self.items.iter().map(|i| (i.x, i.y, i.link.clone())).collect();
         config::save_desktop_items(&v);
     }
@@ -442,7 +446,7 @@ impl State {
                         if self.is_cestino(b) {
                             // Su Cestino -> cestina (gio trash). Se fallisce, annulla.
                             let ok = std::process::Command::new("gio").arg("trash").arg(&dragged_path).status().map(|st| st.success()).unwrap_or(false);
-                            if ok { let _ = self.rescan(); }
+                            if ok { let _ = self.rescan(); self.save(); }
                             // In ogni caso niente scambio, niente spostamento in griglia.
                         } else if let Some(folder) = self.target_folder(b) {
                             // Su cartella -> il file finisce DENTRO la cartella (spostamento fisico).
@@ -451,7 +455,7 @@ impl State {
                             {
                                 let dest = folder.join(dragged_path.file_name().unwrap_or_default());
                                 if !dest.exists() && std::fs::rename(&dragged_path, &dest).is_ok() {
-                                    let _ = self.rescan();
+                                    let _ = self.rescan(); self.save();
                                 }
                                 // Se dest esiste o rename fallisce: annulla, resta dov'era.
                             }
