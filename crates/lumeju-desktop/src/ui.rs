@@ -46,24 +46,10 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
             p.add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::new(1.0, Color32::BLACK)));
             p.line_segment([Pos2::new(ax+2.0, ay+10.0), Pos2::new(ax+10.0, ay+2.0)], Stroke::new(2.0, Color32::BLACK));
         }
-        // Etichetta sotto l'icona, su due righe al massimo, con ombra.
-        let label = it.name.clone();
+        // Etichetta: testo gia' troncato al rescan (it.display), qui solo un layout per disegnarla.
+        // Prima si ricalcolava il troncamento a ogni frame: era quello che rendeva lento il passaggio del focus.
+        let text = it.display.clone();
         let ty = y + 8.0 + icon_side + 4.0;
-        let max_w = t - 6.0;
-        let galley = p.layout_no_wrap(label.clone(), font.clone(), Color32::WHITE);
-        let text = if galley.size().x > max_w {
-            // Tronca con ellissi: stima in un colpo solo, poi al massimo 2 ritocchi.
-            // Prima si faceva un layout per ogni carattere tolto, ad ogni frame: in VM era quello che inchiodava il drag.
-            let n = label.chars().count();
-            let mut keep = ((n as f32 * max_w / galley.size().x).floor() as usize).saturating_sub(1);
-            let mut s: String = label.chars().take(keep).collect();
-            // Ritocchi: al massimo 2 layout in piu`, non n.
-            for _ in 0..2 {
-                if p.layout_no_wrap(format!("{s}…"), font.clone(), Color32::WHITE).size().x <= max_w { break; }
-                s.pop(); keep = keep.saturating_sub(1);
-            }
-            format!("{s}…")
-        } else { label };
         let g2 = p.layout_no_wrap(text, font.clone(), Color32::WHITE);
         let tx = x + (t - g2.size().x)/2.0;
         // Colore etichetta adattivo: si calcola dallo sfondo vero sotto l'etichetta

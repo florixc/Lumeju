@@ -5,7 +5,7 @@ use lumeju_common::config::{self, DesktopConfig};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind { Desktop { exec: String, url: String, is_link: bool }, File { is_dir: bool }, Symlink { target: PathBuf } }
 #[derive(Clone, Debug)]
-pub struct Item { pub path: PathBuf, pub link: String, pub name: String, pub icon: String, pub kind: Kind, pub is_link: bool, pub x: u32, pub y: u32 }
+pub struct Item { pub path: PathBuf, pub link: String, pub name: String, pub display: String, pub icon: String, pub kind: Kind, pub is_link: bool, pub x: u32, pub y: u32 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome { None, Redraw, Close }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +16,18 @@ pub struct State {
     pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
     pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>,
 }
+
+fn display_name(name: &str) -> String {
+    // Troncamento UNA volta sola, al rescan, per conteggio caratteri.
+    // Prima si rifaceva a ogni frame con layout_no_wrap per ogni icona: era quello che rendeva lento il focus.
+    // tile 80 - margini ~ 74px, carattere medio ~7px => ~10 caratteri + ellissi.
+    let n = name.chars().count();
+    if n <= 12 { return name.to_string(); }
+    let mut s: String = name.chars().take(10).collect();
+    s.push('\u{2026}');
+    s
+}
+
 fn icon_for_file(path: &PathBuf, is_dir: bool) -> String {
     if is_dir { return "folder".into(); }
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -97,17 +109,17 @@ impl State {
                     if let Some((name, icon, exec, url, is_link_entry)) = parse_desktop(&p) {
                         let icon = if icon.is_empty() { "application-x-executable".to_string() } else { icon };
                         let is_link = is_symlink || is_link_entry;
-                        items.push(Item { path: p, link, name, icon, kind: Kind::Desktop { exec: clean_exec(&exec), url, is_link: is_link_entry }, is_link, x, y }); continue;
+                        items.push(Item { path: p, link, display: display_name(&name), name, icon, kind: Kind::Desktop { exec: clean_exec(&exec), url, is_link: is_link_entry }, is_link, x, y }); continue;
                     }
                 }
                 if is_symlink {
                     let target = std::fs::read_link(&p).unwrap_or_else(|_| PathBuf::from(""));
                     let is_dir = target.is_dir();
-                    items.push(Item { path: p, link, name: name0, icon: icon_for_file(&target, is_dir), kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
+                    items.push(Item { path: p, link, display: display_name(&name0), name: name0, icon: icon_for_file(&target, is_dir), kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
                 }
                 let is_dir = p.is_dir(); let icon = icon_for_file(&p, is_dir);
                 let name = if p.extension().and_then(|e| e.to_str())==Some("desktop") { name0.trim_end_matches(".desktop").to_string() } else { name0 };
-                items.push(Item { path: p, link, name, icon, kind: Kind::File { is_dir }, is_link: false, x, y });
+                items.push(Item { path: p, link, display: display_name(&name), name, icon, kind: Kind::File { is_dir }, is_link: false, x, y });
             }
         }
         let mut used: Vec<(u32,u32)> = items.iter().filter(|i| i.x!=u32::MAX).map(|i| (i.x, i.y)).collect();
