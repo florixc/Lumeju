@@ -555,9 +555,13 @@ pub struct DesktopItem { pub x: u32, pub y: u32, pub link: String }
 pub struct DesktopSettings {
     pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String, pub wallpaper_color: String, pub label_color: String,
     pub items: Vec<DesktopItem>,
+    /// [desktop.icons] in lumeju-desktop.conf: nome icona sul Desktop -> nome icona tema o percorso.
+    /// Es: Home = "user-home", Cestino = "user-trash", MioFile = "/home/lumeju/icone/mia.svg"
+    /// Priorita` piu` alta di tutto: se c'e` qui, non si guarda altro.
+    pub icons: std::collections::HashMap<String, String>,
 }
 impl Default for DesktopSettings {
-    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), wallpaper_color: String::new(), label_color: "auto".to_string(), items: Vec::new() } }
+    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), wallpaper_color: String::new(), label_color: "auto".to_string(), items: Vec::new(), icons: std::collections::HashMap::new() } }
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]

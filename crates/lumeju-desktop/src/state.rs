@@ -174,7 +174,9 @@ impl State {
                 // il symlink, quindi parse_desktop legge il file vero. is_link = symlink oppure Link.
                 if p.extension().and_then(|e| e.to_str())==Some("desktop") {
                     if let Some((name, icon, exec, url, is_link_entry)) = parse_desktop(&p) {
-                        let icon = if icon.is_empty() { "application-x-executable".to_string() } else { icon };
+                        let icon = self.cfg.desktop.icons.get(&name).cloned()
+                            .or_else(|| self.cfg.desktop.icons.get(&name.to_ascii_lowercase()).cloned())
+                            .unwrap_or_else(|| if icon.is_empty() { "application-x-executable".to_string() } else { icon });
                         let is_link = is_symlink || is_link_entry;
                         items.push(Item { path: p, link, display: display_lines(&name), name, icon, kind: Kind::Desktop { exec: clean_exec(&exec), url, is_link: is_link_entry }, is_link, x, y }); continue;
                     }
@@ -182,10 +184,16 @@ impl State {
                 if is_symlink {
                     let target = std::fs::read_link(&p).unwrap_or_else(|_| PathBuf::from(""));
                     let is_dir = target.is_dir();
-                    let icon = special_icon(&name0, &target).unwrap_or_else(|| icon_for_file(&target, is_dir));
+                    let icon = self.cfg.desktop.icons.get(&name0).cloned()
+                        .or_else(|| self.cfg.desktop.icons.get(&name0.to_ascii_lowercase()).cloned())
+                        .or_else(|| special_icon(&name0, &target))
+                        .unwrap_or_else(|| icon_for_file(&target, is_dir));
                     items.push(Item { path: p, link, display: display_lines(&name0), name: name0, icon, kind: Kind::Symlink { target }, is_link: true, x, y }); continue;
                 }
-                let is_dir = p.is_dir(); let icon = special_icon(&name0, &p).unwrap_or_else(|| icon_for_file(&p, is_dir));
+                let is_dir = p.is_dir(); let icon = self.cfg.desktop.icons.get(&name0).cloned()
+                    .or_else(|| self.cfg.desktop.icons.get(&name0.to_ascii_lowercase()).cloned())
+                    .or_else(|| special_icon(&name0, &p))
+                    .unwrap_or_else(|| icon_for_file(&p, is_dir));
                 let name = if p.extension().and_then(|e| e.to_str())==Some("desktop") { name0.trim_end_matches(".desktop").to_string() } else { name0 };
                 items.push(Item { path: p, link, display: display_lines(&name), name, icon, kind: Kind::File { is_dir }, is_link: false, x, y });
             }

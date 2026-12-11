@@ -1,0 +1,1 @@
+Lumeju 0.9.10.31 - [desktop.icons] in lumeju-desktop.conf: nome -> icona tema o percorso SVG/PNG, senza toccare il codice. Priorita: [desktop.icons] > Icon= .desktop > speciali > tipo file.
