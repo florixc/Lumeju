@@ -1,0 +1,1 @@
+Lumeju 0.9.10.32 - REGOLA: symlink -> icona Papirus precisa (Home=user-home, Cestino=user-trash, Documenti/Scaricati/Immagini/Musica=folder-*) + freccettina disegnata dal desktop. Niente config per le icone.
