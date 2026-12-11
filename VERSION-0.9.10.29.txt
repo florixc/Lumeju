@@ -1,0 +1,1 @@
+Lumeju 0.9.10.29 - fix compilazione: it.link e' String, non PathBuf, tolto .to_string_lossy(). Cestino con xdg-open generico, niente pcmanfm hardcoded.

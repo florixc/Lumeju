@@ -211,7 +211,7 @@ impl State {
         let it = match self.items.get(idx) { Some(v) => v, None => return false };
         if it.name.eq_ignore_ascii_case("Cestino") { return true; }
         if it.path.to_string_lossy().contains("Trash") { return true; }
-        if it.link.to_string_lossy().contains("Trash") { return true; }
+        if it.link.contains("Trash") { return true; }
         // Launcher .desktop che punta a trash:/// o a ~/.local/share/Trash
         if let Kind::Desktop { exec, url, .. } = &it.kind {
             if url.contains("trash:") || exec.contains("Trash") || exec.contains("trash:") { return true; }
