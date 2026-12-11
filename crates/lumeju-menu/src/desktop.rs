@@ -220,7 +220,15 @@ pub fn find_in_path(prog: &str) -> Option<PathBuf> {
         return is_exec(&p).then_some(p);
     }
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-    path.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join(prog)).find(|p| is_exec(p))
+    // Cartelle standard anche se la sessione grafica non le ha nel PATH:
+    // su Debian i giochi sono in /usr/games, e il PATH di labwc via display
+    // manager spesso non lo include. Senza queste, TryExec=xbill falliva
+    // e il gioco spariva dal menu finché un nuovo login non sistemava il PATH.
+    let mut dirs: Vec<String> = path.split(':').filter(|d| !d.is_empty()).map(|d| d.to_string()).collect();
+    for d in ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/games", "/usr/games"] {
+        if !dirs.iter().any(|x| x == d) { dirs.push(d.to_string()); }
+    }
+    dirs.iter().map(|d| Path::new(d).join(prog)).find(|p| is_exec(p))
 }
 
 /// Divide la riga Exec in argomenti, come dice la specifica: spazi, virgolette doppie con
