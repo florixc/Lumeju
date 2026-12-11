@@ -83,6 +83,7 @@ impl Gpu {
 
 pub struct Canvas {
     surface: wgpu::Surface<'static>,
+    configured: Option<(u32, u32)>,
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
     present_mode: wgpu::PresentMode,
@@ -110,7 +111,7 @@ impl Canvas {
         let ctx = egui::Context::default();
         // Niente animazioni: tutti i cambi di stato sono immediati.
         ctx.global_style_mut(|s| s.animation_time = 0.0);
-        Canvas { surface, format, alpha_mode, present_mode, egui_renderer, ctx }
+        Canvas { surface, configured: None, format, alpha_mode, present_mode, egui_renderer, ctx }
     }
 
     /// Disegna un fotogramma. `width`/`height` in pixel logici, `scale` intera.
@@ -128,20 +129,25 @@ impl Canvas {
         if px_w == 0 || px_h == 0 {
             return;
         }
-        self.surface.configure(
-            &gpu.device,
-            &wgpu::SurfaceConfiguration {
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                format: self.format,
-                width: px_w,
-                height: px_h,
-                present_mode: self.present_mode,
-                desired_maximum_frame_latency: 2,
-                alpha_mode: self.alpha_mode,
-                view_formats: vec![],
-                color_space: Default::default(),
-            },
-        );
+        // pcmanfm: la superficie si configura UNA volta per dimensione, non a ogni frame.
+        // Prima si rifaceva configure() ad ogni redraw: in software era lavoro inutile a ogni movimento del mouse.
+        if self.configured != Some((px_w, px_h)) {
+            self.surface.configure(
+                &gpu.device,
+                &wgpu::SurfaceConfiguration {
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    format: self.format,
+                    width: px_w,
+                    height: px_h,
+                    present_mode: self.present_mode,
+                    desired_maximum_frame_latency: 1,
+                    alpha_mode: self.alpha_mode,
+                    view_formats: vec![],
+                    color_space: Default::default(),
+                },
+            );
+            self.configured = Some((px_w, px_h));
+        }
 
         self.ctx.set_pixels_per_point(scale);
         let raw = egui::RawInput {
