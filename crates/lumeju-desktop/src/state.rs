@@ -181,6 +181,69 @@ impl State {
         let v: Vec<(u32,u32,String)> = self.items.iter().map(|i| (i.x, i.y, i.link.clone())).collect();
         config::save_desktop_items(&v);
     }
+
+    // --- Regole Windows al rilascio (solo dopo il rilascio del mouse, mai durante il drag) ---
+    // 1) Su cella vuota -> sposta in griglia (come prima).
+    // 2) Su cartella -> il file finisce DENTRO la cartella (spostamento fisico, niente scambio).
+    // 3) Su eseguibile (.desktop app / file eseguibile / symlink a .desktop) -> Apri con: lancia l'eseguibile con il file come argomento.
+    // 4) Su altro (file normale, immagine, ecc.) -> ANNULLA: niente scambio, l'icona resta dov'era. Come nel menu.
+    fn target_folder(&self, idx: usize) -> Option<PathBuf> {
+        let it = self.items.get(idx)?;
+        // Cestino: come il Cestino di Windows, non una cartella normale (vedi release).
+        // Cartella vera o symlink a cartella: path.is_dir() segue il symlink.
+        if it.path.is_dir() { return Some(it.path.clone()); }
+        // Launcher .desktop che fa "xdg-open <cartella>": es. un launcher cartella fatto con .desktop.
+        if let Kind::Desktop { exec, .. } = &it.kind {
+            let parts: Vec<&str> = exec.split_whitespace().collect();
+            if parts.len() >= 2 && parts[0] == "xdg-open" {
+                let p = PathBuf::from(parts[1].trim_matches('\''));
+                let p = if p.is_absolute() { p } else { config::desktop_dir(&self.cfg.desktop.dir).join(p) };
+                if p.is_dir() { return Some(p); }
+            }
+        }
+        None
+    }
+    fn is_cestino(&self, idx: usize) -> bool {
+        let it = match self.items.get(idx) { Some(v) => v, None => return false };
+        it.name.eq_ignore_ascii_case("Cestino") || it.path.to_string_lossy().contains("Trash")
+    }
+    // Ritorna il comando "apri con" per il target, con %f/%F/%u/%U sostituiti dal file trascinato.
+    fn open_with_cmd(&self, target_idx: usize, dragged_path: &PathBuf) -> Option<String> {
+        let it = self.items.get(target_idx)?;
+        let arg = shell_quote(&dragged_path.to_string_lossy());
+        match &it.kind {
+            Kind::Desktop { exec, is_link, .. } => {
+                if *is_link || exec.is_empty() { return None; }
+                // exec e` gia` pulito (clean_exec toglie i %...), quindi si appende l'argomento.
+                // Se l'exec originale aveva %f/%u, clean_exec li ha tolti: appendere e` il comportamento "Apri con" di Windows.
+                Some(format!("{} {}", exec, arg))
+            }
+            Kind::File { .. } => {
+                // File eseguibile vero (permesso +x).
+                use std::os::unix::fs::PermissionsExt;
+                let m = std::fs::metadata(&it.path).ok()?;
+                if m.permissions().mode() & 0o111 == 0 { return None; }
+                Some(format!("{} {}", shell_quote(&it.path.to_string_lossy()), arg))
+            }
+            Kind::Symlink { target } => {
+                // Symlink a .desktop (launcher da menu) -> come Desktop.
+                let real = if target.is_absolute() { target.clone() } else { self.dir.join(target) };
+                if real.extension().and_then(|e| e.to_str()) == Some("desktop") {
+                    if let Some((_n, _i, exec, _u, _l)) = parse_desktop(&real) {
+                        let exec = clean_exec(&exec);
+                        if exec.is_empty() { return None; }
+                        return Some(format!("{} {}", exec, arg));
+                    }
+                    return None;
+                }
+                // Symlink a eseguibile vero.
+                use std::os::unix::fs::PermissionsExt;
+                let m = std::fs::metadata(&it.path).ok()?;
+                if m.permissions().mode() & 0o111 == 0 { return None; }
+                Some(format!("{} {}", shell_quote(&it.path.to_string_lossy()), arg))
+            }
+        }
+    }
     pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
         let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
         let cmd = match &it.kind {
@@ -243,14 +306,47 @@ impl State {
     }
     pub fn release(&mut self, _x: f32, _y: f32) -> Outcome {
         // Il drag MUORE qui, sempre. Si pulisce tutto: dragging, pressed, press_pos, drag_pos, drag_cell.
-        // Se non pulisci pressed, il prossimo movimento del mouse (>5px) fa ripartire il drag da solo.
         let mut moved = false;
         if let Some(d)=self.dragging.take() {
             if let Some((tx,ty))=self.drag_cell.take() {
                 let (sx,sy)=(self.items[d].x, self.items[d].y);
                 if (sx,sy)!=(tx,ty) {
-                    if let Some(b)=self.items.iter().position(|o| o.x==tx && o.y==ty) { self.items[b].x=sx; self.items[b].y=sy; }
-                    self.items[d].x=tx; self.items[d].y=ty; self.save();
+                    // Cella occupata? MAI scambio. Regole Windows, decise SOLO al rilascio:
+                    if let Some(b)=self.items.iter().position(|o| o.x==tx && o.y==ty) {
+                        let dragged_path = self.items[d].path.clone();
+                        let dragged_name = self.items[d].name.clone();
+                        let dragged_is_desktop = matches!(self.items[d].kind, Kind::Desktop{..});
+                        if self.is_cestino(b) && !dragged_is_desktop {
+                            // Su Cestino -> cestina (gio trash). Se fallisce, annulla.
+                            let ok = std::process::Command::new("gio").arg("trash").arg(&dragged_path).status().map(|st| st.success()).unwrap_or(false);
+                            if ok { let _ = self.rescan(); }
+                            // In ogni caso niente scambio, niente spostamento in griglia.
+                        } else if let Some(folder) = self.target_folder(b) {
+                            // Su cartella -> il file finisce DENTRO la cartella (spostamento fisico).
+                            // Solo file/cartelle veri, non launcher .desktop: un launcher non si "mette in una cartella".
+                            if !dragged_is_desktop {
+                                let dest = folder.join(dragged_path.file_name().unwrap_or_default());
+                                if !dest.exists() && std::fs::rename(&dragged_path, &dest).is_ok() {
+                                    let _ = self.rescan();
+                                }
+                                // Se dest esiste o rename fallisce: annulla, resta dov'era.
+                            }
+                            // Launcher .desktop su cartella: annulla.
+                        } else if let Some(cmd) = self.open_with_cmd(b, &dragged_path) {
+                            // Su eseguibile -> Apri con (Windows): lancia l'eseguibile con il file come argomento.
+                            // Solo file veri, non launcher .desktop.
+                            if !dragged_is_desktop {
+                                let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
+                            }
+                            // Launcher .desktop su eseguibile: annulla.
+                        } else {
+                            // Su altro (file normale, immagine, ecc.): ANNULLA. Niente scambio, resta dov'era.
+                        }
+                        let _ = dragged_name;
+                    } else {
+                        // Cella vuota -> sposta in griglia, come prima.
+                        self.items[d].x=tx; self.items[d].y=ty; self.save();
+                    }
                 }
             }
             moved = true;

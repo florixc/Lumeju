@@ -1,0 +1,1 @@
+Lumeju 0.9.10.20 - drop: mai scambio. Su cartella -> file dentro cartella, su eseguibile -> Apri con, su Cestino -> gio trash, su altro -> annulla. Solo al rilascio.
