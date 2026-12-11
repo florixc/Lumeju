@@ -258,11 +258,10 @@ impl State {
         // Cella occupata?
         if let Some(b) = self.items.iter().position(|o| o.x == tx && o.y == ty) {
             let target_name = self.items.get(b)?.name.clone();
-            if self.is_cestino(b) && !dragged_is_desktop {
+            if self.is_cestino(b) {
                 return Some(format!("Sposta nel Cestino: {}", dragged_name));
             }
             if self.target_folder(b).is_some() {
-                if dragged_is_desktop { return Some("Annulla: un launcher non si sposta in una cartella".to_string()); }
                 return Some(format!("Sposta in {}: {}", target_name, dragged_name));
             }
             if self.open_with_cmd(b, &self.items.get(d)?.path.clone()).is_some() {
@@ -346,25 +345,25 @@ impl State {
                         let dragged_path = self.items[d].path.clone();
                         let dragged_name = self.items[d].name.clone();
                         let dragged_is_desktop = matches!(self.items[d].kind, Kind::Desktop{..});
-                        if self.is_cestino(b) && !dragged_is_desktop {
+                        if self.is_cestino(b) {
                             // Su Cestino -> cestina (gio trash). Se fallisce, annulla.
                             let ok = std::process::Command::new("gio").arg("trash").arg(&dragged_path).status().map(|st| st.success()).unwrap_or(false);
                             if ok { let _ = self.rescan(); }
                             // In ogni caso niente scambio, niente spostamento in griglia.
                         } else if let Some(folder) = self.target_folder(b) {
                             // Su cartella -> il file finisce DENTRO la cartella (spostamento fisico).
-                            // Solo file/cartelle veri, non launcher .desktop: un launcher non si "mette in una cartella".
-                            if !dragged_is_desktop {
+                            // Anche il launcher: come .lnk di Windows, e` un file (o symlink) in ~/Desktop.
+                            // Spostarlo in una cartella lo toglie dal desktop, non cancella l'app.
+                            {
                                 let dest = folder.join(dragged_path.file_name().unwrap_or_default());
                                 if !dest.exists() && std::fs::rename(&dragged_path, &dest).is_ok() {
                                     let _ = self.rescan();
                                 }
                                 // Se dest esiste o rename fallisce: annulla, resta dov'era.
                             }
-                            // Launcher .desktop su cartella: annulla.
                         } else if let Some(cmd) = self.open_with_cmd(b, &dragged_path) {
                             // Su eseguibile -> Apri con (Windows): lancia l'eseguibile con il file come argomento.
-                            // Solo file veri, non launcher .desktop.
+                            // Solo file veri: un launcher non e` un documento, non si apre con un programma.
                             if !dragged_is_desktop {
                                 let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
                             }
