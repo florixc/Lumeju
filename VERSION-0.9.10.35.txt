@@ -1,0 +1,1 @@
+Lumeju 0.9.10.35 - Pulizia GitHub + manuale: README con pkill labwc / cargo build / sudo installa / lumeju-session da foot. .gitattributes per git da Windows (LF, no CRLF). pulisci-github.sh cancella GitHub.lnk, Cargo_1/2/3, README_1, installa_1/2/3, VERSION-*.txt vecchi.

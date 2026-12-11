@@ -1,3 +1,7 @@
+<<<<<<< Updated upstream
+=======
+# Auto detect text files and perform LF normalization
+>>>>>>> Stashed changes
 * text=auto eol=lf
 *.sh text eol=lf
 *.toml text eol=lf
@@ -7,4 +11,8 @@
 *.conf text eol=lf
 *.theme text eol=lf
 *.desktop text eol=lf
+<<<<<<< Updated upstream
 *.lnk binary
+=======
+*.lnk binary
+>>>>>>> Stashed changes
