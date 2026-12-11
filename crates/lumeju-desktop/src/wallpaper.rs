@@ -95,7 +95,7 @@ impl WallpaperLoader {
         let mut rgba = resized.into_raw();
         // egui vuole premoltiplicato: image da non-premoltiplicato.
         for px in rgba.chunks_exact_mut(4) { let a = px[3] as u32; px[0]=((px[0] as u32*a)/255) as u8; px[1]=((px[1] as u32*a)/255) as u8; px[2]=((px[2] as u32*a)/255) as u8; }
-        Some(ColorImage::from_rgba_premultiplied([rw, rh], rgba))
+        Some(ColorImage::from_rgba_premultiplied([rw, rh], &rgba))
     }
     pub fn texture(&mut self, ctx: &egui::Context, cfg: &DesktopConfig, w: f32, h: f32, scale: f32) -> Option<TextureHandle> {
         let path = config::resolve_wallpaper(&cfg.desktop.wallpaper)?;
