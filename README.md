@@ -1,10 +1,10 @@
 # lumeju
 
 Shell in Rust per labwc (Wayland), in stile barra di Windows con colori Breeze Dark.
-Programmi: `lumeju-panel` (barra, pannello rapido), `lumeju-confirm` (in pausa).
+Programmi: `lumeju-panel` (barra, pannello rapido), `lumeju-confirm` (conferma con conto alla rovescia).
 Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (disegno).
 
-## Stato (v0.7)
+## Stato (v0.8)
 
 - Barra in basso (wlr-layer-shell, egui su wgpu): Start | app aperte | orologio | Mostra desktop.
 - Un pulsante per finestra aperta (nessun raggruppamento), icone vere, clic = porta in primo
@@ -17,6 +17,11 @@ Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (d
   `[quick]`: interruttori, cursori, collegamenti, con comandi esterni. Le voci il cui programma
   manca restano visibili, spente (nero e testo grigio, colori `disabled_*`).
 - `pkill -USR1 lumeju-panel` rilegge i file di configurazione senza riavviare la barra.
+- `lumeju-confirm logout|reboot|shutdown`: finestra al centro con conto alla rovescia (Invio/OK subito,
+  Esc/Annulla niente, allo scadere l'azione parte). Comando e secondi sono per azione, in
+  `lumeju-confirm.conf`: sezioni `[logout]`, `[reboot]`, `[shutdown]` con `command` e `seconds`;
+  se `seconds` manca vale `[session] confirm_seconds`. I file `azioni/*.desktop` (Lumeju Riavvio, ...)
+  lo chiamano e hanno i testi tradotti (`Name[it]=`).
 - Non ancora: menu speciale (tasto destro su Start), app fissate, raggruppamento, tray.
 
 ## Dove sta ogni cosa: ~/.config/lumeju/
@@ -24,6 +29,7 @@ Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (d
     ~/.config/lumeju/
     ├── lumeju-common.conf      impostazioni condivise: lingua, menu, icone, colori
     ├── lumeju-panel.conf       barra e pannello rapido (vince su common)
+    ├── lumeju-confirm.conf     comando e secondi di ogni azione di sessione
     ├── labwc/                  rc.xml, autostart, environment  (labwc -C)
     ├── fuzzel/fuzzel.ini       il menu provvisorio             (fuzzel --config)
     ├── pcmanfm-qt/             profilo "lumeju": sfondo e icone del desktop
@@ -62,8 +68,7 @@ Lingua in `[language]` di lumeju-common.conf.
 
 ## In pausa
 
-`lumeju-confirm` (conferma con conto alla rovescia per spegni/riavvia/termina sessione) è nel
-codice ma non è usato. Bloc Num sempre attivo all'avvio: rimandato.
+Bloc Num sempre attivo all'avvio di labwc: rimandato.
 
 ## Test
 

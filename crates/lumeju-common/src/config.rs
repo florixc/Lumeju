@@ -236,13 +236,51 @@ pub fn load_panel_from(dir: &Path) -> PanelConfig {
     load_merged(dir, PANEL_CONF)
 }
 
-/// Configurazione di lumeju-confirm: colori, lingua e sezione [session].
+/// Un'azione di sessione: sezioni `[logout]`, `[reboot]`, `[shutdown]`.
+/// I campi mancanti valgono quelli (comuni) di `[session]`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ActionSettings {
+    /// Il comando vero da lanciare.
+    pub command: Option<String>,
+    /// Secondi di conto alla rovescia per questa azione (0 = esegue subito, senza chiedere).
+    pub seconds: Option<u32>,
+}
+
+/// Configurazione di lumeju-confirm: colori, lingua, valori comuni `[session]` e le tre azioni.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ConfirmConfig {
     pub colors: Palette,
     pub language: LanguageSettings,
     pub session: SessionSettings,
+    pub logout: ActionSettings,
+    pub reboot: ActionSettings,
+    pub shutdown: ActionSettings,
+}
+
+impl ConfirmConfig {
+    fn action(&self, name: &str) -> &ActionSettings {
+        match name {
+            "logout" => &self.logout,
+            "reboot" => &self.reboot,
+            _ => &self.shutdown,
+        }
+    }
+
+    /// Comando dell'azione: `[<azione>] command`, altrimenti il valore di `[session]`.
+    pub fn command_for(&self, name: &str) -> String {
+        self.action(name).command.clone().unwrap_or_else(|| match name {
+            "logout" => self.session.logout_command.clone(),
+            "reboot" => self.session.reboot_command.clone(),
+            _ => self.session.shutdown_command.clone(),
+        })
+    }
+
+    /// Secondi dell'azione: `[<azione>] seconds`, altrimenti `[session] confirm_seconds`.
+    pub fn seconds_for(&self, name: &str) -> u32 {
+        self.action(name).seconds.unwrap_or(self.session.confirm_seconds)
+    }
 }
 
 pub const CONFIRM_CONF: &str = "lumeju-confirm.conf";
@@ -297,6 +335,21 @@ mod tests {
         let c: ConfirmConfig = t("[session]\nconfirm_seconds = 3\n").try_into().unwrap();
         assert_eq!(c.session.confirm_seconds, 3);
         assert_eq!(c.session.logout_command, "labwc --exit");
+    }
+
+    #[test]
+    fn each_action_has_its_own_seconds_and_command() {
+        let c: ConfirmConfig = t(
+            "[session]\nconfirm_seconds = 10\n[reboot]\nseconds = 5\n[shutdown]\nseconds = 20\ncommand = \"poweroff\"\n",
+        )
+        .try_into()
+        .unwrap();
+        assert_eq!(c.seconds_for("reboot"), 5);
+        assert_eq!(c.seconds_for("shutdown"), 20);
+        assert_eq!(c.seconds_for("logout"), 10); // senza valore proprio: quello comune
+        assert_eq!(c.command_for("shutdown"), "poweroff");
+        assert_eq!(c.command_for("reboot"), "loginctl reboot"); // predefinito
+        assert_eq!(c.command_for("logout"), "labwc --exit");
     }
 
     #[test]
