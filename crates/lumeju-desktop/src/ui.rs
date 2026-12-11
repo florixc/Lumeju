@@ -59,8 +59,11 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
         } else { label };
         let g2 = p.layout_no_wrap(text, font.clone(), Color32::WHITE);
         let tx = x + (t - g2.size().x)/2.0;
-        p.text(Pos2::new(tx+1.0, ty+1.0), Align2::LEFT_TOP, g2.text(), font.clone(), Color32::BLACK);
-        p.text(Pos2::new(tx, ty), Align2::LEFT_TOP, g2.text(), font.clone(), Color32::WHITE);
+        // Colore etichetta adattivo: si calcola dallo sfondo vero sotto l'etichetta
+        // (immagine o wallpaper_color), non dal [colors] text che e` per menu/pannello.
+        let (fg, shadow) = wallpaper.label_colors(cfg, x, ty, t, 16.0, st.width, st.height);
+        p.text(Pos2::new(tx+1.0, ty+1.0), Align2::LEFT_TOP, g2.text(), font.clone(), shadow);
+        p.text(Pos2::new(tx, ty), Align2::LEFT_TOP, g2.text(), font.clone(), fg);
         let _ = small;
     }
     // Menu contestuale: Apri / Apri come amministratore / Proprieta` / Chiudi.

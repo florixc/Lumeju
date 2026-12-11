@@ -6,13 +6,46 @@ use std::path::PathBuf;
 use egui::{ColorImage, TextureHandle};
 use lumeju_common::config::{self, DesktopConfig};
 use resvg::{tiny_skia, usvg};
-pub struct WallpaperLoader { key: String, tex: Option<TextureHandle> }
+pub struct WallpaperLoader { key: String, tex: Option<TextureHandle>, thumb: Option<(u32, u32, Vec<u8>)> }
 impl WallpaperLoader {
-    pub fn new() -> Self { WallpaperLoader { key: String::new(), tex: None } }
+    pub fn new() -> Self { WallpaperLoader { key: String::new(), tex: None, thumb: None } }
     pub fn bg_color(cfg: &DesktopConfig) -> lumeju_common::palette::Rgb {
         if let Some(c) = lumeju_common::palette::Rgb::parse(&cfg.desktop.wallpaper_color) { return c; }
         cfg.colors.bar_bg
     }
+    /// Luminanza media dello sfondo nella zona (x,y,w,h) in coordinate schermo.
+    /// Se c'e` immagine, campiona la miniatura; altrimenti usa wallpaper_color.
+    pub fn luminance_at(&self, cfg: &DesktopConfig, x: f32, y: f32, w: f32, h: f32, screen_w: f32, screen_h: f32) -> f32 {
+        if let Some((tw, th, data)) = &self.thumb {
+            if screen_w > 0.0 && screen_h > 0.0 && !data.is_empty() {
+                let x0 = ((x/screen_w)*(*tw as f32)).floor().max(0.0) as usize;
+                let y0 = ((y/screen_h)*(*th as f32)).floor().max(0.0) as usize;
+                let x1 = (((x+w)/screen_w)*(*tw as f32)).ceil().max((x0+1) as f32) as usize;
+                let y1 = (((y+h)/screen_h)*(*th as f32)).ceil().max((y0+1) as f32) as usize;
+                let mut sum = 0f32; let mut n = 0f32;
+                for yy in y0..y1.min(*th as usize) { for xx in x0..x1.min(*tw as usize) {
+                    let i = (yy*(*tw as usize)+xx)*4;
+                    if i+2 < data.len() {
+                        let (r,g,b) = (data[i] as f32/255.0, data[i+1] as f32/255.0, data[i+2] as f32/255.0);
+                        sum += 0.2126*r + 0.7152*g + 0.0722*b; n += 1.0;
+                    }
+                }}
+                if n > 0.0 { return sum/n; }
+            }
+        }
+        let c = Self::bg_color(cfg);
+        (0.2126*(c.0 as f32/255.0) + 0.7152*(c.1 as f32/255.0) + 0.0722*(c.2 as f32/255.0))
+    }
+    /// Colore testo + ombra per un'etichetta in quella zona: chiaro -> nero su ombra bianca,
+    /// scuro -> bianco su ombra nera. Soglia 0.55, cosi` i mezzi toni restano bianchi (piu` leggibili).
+    pub fn label_colors(&self, cfg: &DesktopConfig, x: f32, y: f32, w: f32, h: f32, sw: f32, sh: f32) -> (egui::Color32, egui::Color32) {
+        if self.luminance_at(cfg, x, y, w, h, sw, sh) > 0.55 {
+            (egui::Color32::BLACK, egui::Color32::WHITE)
+        } else {
+            (egui::Color32::WHITE, egui::Color32::BLACK)
+        }
+    }
+
     fn load(path: &PathBuf, w: u32, h: u32) -> Option<ColorImage> {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if ext == "svg" {
@@ -41,6 +74,12 @@ impl WallpaperLoader {
         if self.key == key { return self.tex.clone(); }
         let img = Self::load(&path, pw, ph)?;
         let tex = ctx.load_texture("lumeju-wallpaper", img, egui::TextureOptions::LINEAR);
+        // Miniatura per la luminanza locale: 128x72, basta per decidere bianco/nero per etichetta.
+        if let Some(small) = Self::load(&path, 128, 72) {
+            let mut rgba = Vec::with_capacity(small.pixels.len()*4);
+            for p in small.pixels.iter() { rgba.push(p.r()); rgba.push(p.g()); rgba.push(p.b()); rgba.push(p.a()); }
+            self.thumb = Some((128, 72, rgba));
+        } else { self.thumb = None; }
         self.key = key; self.tex = Some(tex.clone()); Some(tex)
     }
 }
