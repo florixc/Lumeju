@@ -15,7 +15,7 @@ mod toplevels;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use bar::{ClockText, TrayView, WindowView};
+use bar::{ClockText, WindowView};
 use chrono::Timelike;
 use egui::Pos2;
 use icons::IconLoader;
@@ -157,8 +157,12 @@ fn main() {
         calendar_tx,
         shield: None,
         pending_menu: None,
+        tray: Vec::new(),
+        tray_mtime: None,
     };
 
+    app.ensure_tray_daemon();
+    app.reload_tray();
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
     let handle = event_loop.handle();
     WaylandSource::new(conn.clone(), event_queue)
@@ -199,6 +203,13 @@ fn main() {
             TimeoutAction::ToDuration(until_next_minute())
         })
         .expect("timer dell'orologio");
+    // Tray: ricarica le icone da lumeju-tray ogni secondo (solo se il file cambia).
+    handle
+        .insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, app| {
+            app.reload_tray();
+            TimeoutAction::ToDuration(Duration::from_secs(1))
+        })
+        .expect("timer della tray");
 
     while !app.exit {
         event_loop.dispatch(None, &mut app).expect("errore nel ciclo di eventi");
@@ -255,6 +266,10 @@ struct App {
     shield: Option<Shield>,
     /// Comando del menu da lanciare appena lo scudo è pronto (così il menu sta sopra).
     pending_menu: Option<String>,
+    /// Voci tray lette dal file di stato di lumeju-tray.
+    tray: Vec<TrayView>,
+    /// Ultima modifica del file di stato tray vista (per ricaricare solo se cambia).
+    tray_mtime: Option<std::time::SystemTime>,
 }
 
 impl App {
@@ -264,7 +279,7 @@ impl App {
     }
 
     fn layout(&self) -> layout::Layout {
-        layout::compute(&self.cfg, self.width as f32, self.height as f32, self.visible().len())
+        layout::compute(&self.cfg, self.width as f32, self.height as f32, self.visible().len(), self.tray.len())
     }
 
     pub(crate) fn redraw(&mut self) {
@@ -291,9 +306,10 @@ impl App {
         let clock = ClockText { time: now.format("%H:%M").to_string(), date: now.format("%d/%m/%y").to_string() };
         let (scale, hover) = (self.scale, self.hover);
         self.layer.wl_surface().set_buffer_scale(scale);
+        let tray: Vec<TrayView> = self.tray.iter().map(|v| TrayView { id: v.id.clone(), icon: v.icon.clone(), tooltip: v.tooltip.clone() }).collect();
         let (cfg, icons) = (&self.cfg, &mut self.icons);
         self.bar.draw(&self.gpu, self.width, self.height, scale as f32, cfg.colors.bar_bg, |ui| {
-            bar::draw(ui, cfg, &lay, &views, icons, hover, &clock, scale as f32)
+            bar::draw(ui, cfg, &lay, &views, icons, hover, &clock, &tray, scale as f32)
         });
     }
 
@@ -339,6 +355,45 @@ impl App {
             Target::ShowDesktop => self.toggle_show_desktop(),
             Target::Start => self.toggle_start_menu(),
             Target::Clock => self.toggle_calendar(),
+            Target::Tray(i) => self.tray_click(i),
+        }
+    }
+
+    /// Ricarica le voci tray dal file di stato di lumeju-tray (se cambiato).
+    fn reload_tray(&mut self) {
+        let path = lumeju_common::config::state_dir().join("tray-items.txt");
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if mtime == self.tray_mtime { return; }
+        self.tray_mtime = mtime;
+        let mut items = Vec::new();
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            for line in text.lines() {
+                let f: Vec<&str> = line.split(" | ").collect();
+                if f.len() >= 3 { items.push(TrayView { id: f[0].to_string(), icon: f[1].to_string(), tooltip: f[2].to_string() }); }
+            }
+        }
+        if items.len() != self.tray.len() || items.iter().zip(&self.tray).any(|(a, b)| a.id != b.id || a.icon != b.icon) {
+            self.tray = items;
+            self.redraw();
+        }
+    }
+
+    /// Se il file di stato tray è vecchio/assente, lancia il demone (una sola volta).
+    fn ensure_tray_daemon(&mut self) {
+        let path = lumeju_common::config::state_dir().join("tray-items.txt");
+        let fresh = std::fs::metadata(&path).and_then(|m| m.modified()).map(|m| m.elapsed().map(|e| e.as_secs() < 10).unwrap_or(false)).unwrap_or(false);
+        if fresh { return; }
+        use std::process::{Command, Stdio};
+        let _ = Command::new("lumeju-tray").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    }
+
+    /// Clic sinistro su un'icona tray: lo gira al demone, che lancia il programma
+    /// associato (wifi/bluetooth/audio) o chiama Activate sull'Item SNI vero.
+    fn tray_click(&mut self, i: usize) {
+        if let Some(item) = self.tray.get(i) {
+            let id = item.id.clone();
+            use std::process::{Command, Stdio};
+            let _ = Command::new("lumeju-tray").arg("--activate").arg(&id).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         }
     }
 

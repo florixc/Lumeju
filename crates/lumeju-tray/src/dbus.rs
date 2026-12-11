@@ -41,7 +41,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn parse_value<'a>(c: &mut Cursor<'a>, sig: &[u8]) -> (Value, &'a [u8]) {
+fn parse_value<'s>(c: &mut Cursor<'_>, sig: &'s [u8]) -> (Value, &'s [u8]) {
     // Restituisce (valore, resto della firma). Firma consumata: un solo tipo.
     match sig[0] {
         b'y' => (Value::Byte(c.u8()), &sig[1..]),
@@ -61,8 +61,7 @@ fn parse_value<'a>(c: &mut Cursor<'a>, sig: &[u8]) -> (Value, &'a [u8]) {
             let end = c.pos + total;
             let mut items = Vec::new();
             if elem_sig[0] == b'{' {
-                while c.pos < end { let (k, _) = parse_value(c, &elem_sig[1..]); let (v, _) = parse_value(c, &elem_sig[1..].split(|&x| x == b'}').next().unwrap_or(&[]).to_vec().leak()); let _ = v; items.push(Value::Dict(vec![])); let _ = k; break; }
-                // dict: gestito dal chiamante via parse_dict, qui non si arriva per i nostri tipi
+                // dict: non usato dalle chiamate che facciamo (Get, non GetAll)
                 while c.pos < end { c.pos += 1; }
             } else {
                 while c.pos < end { let (v, _) = parse_value(c, &elem_sig); items.push(v); }
@@ -225,4 +224,4 @@ pub fn decode_body(m: &Msg) -> Vec<Value> {
 }
 
 extern "C" { fn getuid() -> u32; }
-unsafe fn libc_getuid() -> u32 { getuid() }
+unsafe fn libc_getuid() -> u32 { unsafe { getuid() } }

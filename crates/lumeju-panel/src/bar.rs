@@ -16,6 +16,13 @@ pub struct WindowView {
 }
 
 /// Testo dell'orologio, già formattato.
+/// Icona tray da disegnare: la manda il demone lumeju-tray (file di stato).
+pub struct TrayView {
+    pub id: String,
+    pub icon: String,
+    pub tooltip: String,
+}
+
 pub struct ClockText {
     pub time: String,
     pub date: String,
@@ -57,6 +64,7 @@ pub fn draw(
     icons: &mut IconLoader,
     hover: Option<Target>,
     clock: &ClockText,
+    tray: &[TrayView],
     scale: f32,
 ) {
     let pal = &cfg.colors;
@@ -128,6 +136,19 @@ pub fn draw(
         // finestra aperta, con testo: segmento lungo in basso
         let seg = Rect::from_min_max(Pos2::new(r.left() + 6.0, r.bottom() - 3.0), Pos2::new(r.right() - 6.0, r.bottom()));
         p.rect_filled(seg, 0.0, col(pal.indicator));
+    }
+
+    // --- tray (SNI / associate): icone le manda lumeju-tray, qui si disegnano soltanto ---
+    for (i, (r, item)) in layout.tray.iter().zip(tray).enumerate() {
+        if hover == Some(Target::Tray(i)) {
+            p.rect_filled(*r, 0.0, col(pal.button_hover));
+        }
+        let side = (h * 0.55).round();
+        if !icon(ui, icons, &item.icon, *r, side, scale) {
+            // segnaposto: iniziale dell'id (es. W per wifi)
+            let initial = item.id.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+            p.text(r.center(), Align2::CENTER_CENTER, initial, FontId::proportional(side * 0.6), col(pal.text));
+        }
     }
 
     // --- orologio: due righe, ora e data ---

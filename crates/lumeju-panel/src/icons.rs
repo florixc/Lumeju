@@ -58,20 +58,18 @@ impl IconLoader {
     }
 
     /// Icona pronta da disegnare, rasterizzata a `px` pixel fisici. Vale `None` se non esiste.
-    /// Icona pronta da disegnare. Ogni chiamata crea un handle fresco in `ctx`:
-    /// NON si riusa mai un handle vecchio (ogni Canvas ha il suo Context/Renderer).
-    /// Vale `None` se l'icona non esiste.
     pub fn texture(&mut self, ctx: &egui::Context, name: &str, px: u32) -> Option<egui::TextureHandle> {
+        let ctx_id = ctx as *const egui::Context as usize;
         let key = (name.to_string(), px);
-        let img = match self.images.get(&key) {
-            Some(cached) => cached.clone(),
-            None => {
-                let img = self.find_file(name, px).and_then(|p| rasterize(&p, px));
-                self.images.insert(key, img.clone());
-                img
-            }
-        }?;
-        Some(ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR))
+        if let Some(t) = self.textures.get(&ctx_id).and_then(|m| m.get(&key)) {
+            return t.clone();
+        }
+        let tex = self
+            .find_file(name, px)
+            .and_then(|p| rasterize(&p, px))
+            .map(|img| ctx.load_texture(format!("icon:{name}:{px}"), img, egui::TextureOptions::LINEAR));
+        self.textures.entry(ctx_id).or_default().insert(key, tex.clone());
+        tex
     }
 
     /// Nome dell'icona di una finestra, dal suo app_id: prima il file .desktop, poi l'app_id stesso.

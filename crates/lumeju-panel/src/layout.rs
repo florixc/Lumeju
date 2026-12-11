@@ -18,16 +18,19 @@ pub enum Target {
     Window(usize),
     Clock,
     ShowDesktop,
+    /// Indice nella zona tray (icone SNI / associate).
+    Tray(usize),
 }
 
 pub struct Layout {
     pub start: Rect,
     pub apps: Vec<Rect>,
+    pub tray: Vec<Rect>,
     pub clock: Rect,
     pub show_desktop: Option<Rect>,
 }
 
-pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> Layout {
+pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize, n_tray: usize) -> Layout {
     let bar = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
     let h = height;
 
@@ -41,7 +44,17 @@ pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> 
         Pos2::new(right_edge - CLOCK_W, bar.top()),
         Pos2::new(right_edge, bar.bottom()),
     );
-    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(clock.left(), bar.bottom()));
+    // Zona tray: un quadrato per icona, subito a sinistra dell'orologio.
+    let mut tray = Vec::new();
+    {
+        let mut x = clock.left();
+        for _ in 0..n_tray {
+            x -= h;
+            tray.push(Rect::from_min_size(Pos2::new(x, bar.top()), vec2(h, h)));
+        }
+        tray.reverse();
+    }
+    let area = Rect::from_min_max(Pos2::new(start.right(), bar.top()), Pos2::new(tray.first().map_or(clock.left(), |r| r.left()), bar.bottom()));
 
     let mut apps = Vec::with_capacity(n_windows);
     if n_windows > 0 {
@@ -60,7 +73,7 @@ pub fn compute(cfg: &PanelConfig, width: f32, height: f32, n_windows: usize) -> 
             apps.push(Rect::from_min_size(Pos2::new(x0 + i as f32 * btn_w, area.top()), vec2(btn_w, h)));
         }
     }
-    Layout { start, apps, clock, show_desktop }
+    Layout { start, apps, tray, clock, show_desktop }
 }
 
 impl Layout {
@@ -75,6 +88,9 @@ impl Layout {
         }
         if self.clock.contains(p) {
             return Some(Target::Clock);
+        }
+        if let Some(i) = self.tray.iter().position(|r| r.contains(p)) {
+            return Some(Target::Tray(i));
         }
         self.apps.iter().position(|r| r.contains(p)).map(Target::Window)
     }

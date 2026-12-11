@@ -75,6 +75,32 @@ Bloc Num sempre attivo all'avvio di labwc: rimandato.
     cargo test --workspace
 
 
+## v0.9.7 — tray SNI (lumeju-tray)
+
+- **Solo SNI, niente XEmbed.** Nuovo demone `lumeju-tray` (crate a se', zero dipendenze
+  nuove: D-Bus in puro `std` su socket Unix). Fa da `StatusNotifierWatcher` /
+  `StatusNotifierHost`: le app SNI (nm-applet, blueman-applet, Telegram, ...) si
+  registrano da lui, lui tiene le icone aggiornate (nome tema o IconPixmap -> PNG).
+- **Il panel non fa piu' il lavoro sporco.** Il demone scrive lo stato in
+  `~/.local/state/lumeju/tray-items.txt` (una riga per icona); il panel legge solo
+  quel file (ogni secondo, solo se cambia), disegna le icone a sinistra
+  dell'orologio e inoltra i clic. Niente D-Bus SNI, niente menu D-Bus, niente
+  pixmap nel panel.
+- **Clic sinistro = apri il programma associato.** Le associazioni stanno in
+  `[tray]` di `lumeju-common.conf` (poi `lumeju-tray.conf`, l'ultimo vince):
+  wifi/rete -> `nm-connection-editor` (NetworkManager), bluetooth -> `blueman-manager`
+  (Blueman), audio -> `pavucontrol` (il controllo volume piu' diffuso; alternativa
+  PipeWire `pwvucontrol`, basta cambiare `command` in config). Se il programma
+  manca nel PATH la voce non compare. Clic su un'icona SNI vera = `Activate`
+  sull'Item (il suo programma si apre come farebbe con qualsiasi tray).
+- **Audio:** per ora `pavucontrol`, come i piu' importanti; se vuoi `pwvucontrol`
+  cambia una riga in `[tray.item.audio]`.
+- **Notifiche e USB:** non ancora in questa versione. Il demone e' gia' il posto
+  giusto: le notifiche `org.freedesktop.Notifications` e l'osservatore udev/USB
+  andranno qui dentro, non nel panel.
+- Avvio: la sessione / il panel lanciano `lumeju-tray` se il file di stato e' vecchio.
+  Debug: `lumeju-tray --list`, clic manuale: `lumeju-tray --activate wifi`.
+
 ## Correzioni v0.9.6
 
 - **Calendario nel pannello**: clic sinistro sull'orologio = apri/chiudi (toggle).
