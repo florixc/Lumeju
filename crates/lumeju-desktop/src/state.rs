@@ -244,6 +244,36 @@ impl State {
             }
         }
     }
+
+    // Tooltip Windows: cosa sta per succedere, PRIMA del rilascio.
+    // Si calcola solo quando cambia la cella (drag_cell), quindi non costa niente durante il drag.
+    // Ritorna None se non c'e` drag o se la cella e` quella di partenza.
+    pub fn drop_tooltip(&self) -> Option<String> {
+        let d = self.dragging?;
+        let (tx, ty) = self.drag_cell?;
+        let (sx, sy) = (self.items.get(d)?.x, self.items.get(d)?.y);
+        if (sx, sy) == (tx, ty) { return None; }
+        let dragged_name = self.items.get(d)?.name.clone();
+        let dragged_is_desktop = matches!(self.items.get(d)?.kind, Kind::Desktop{..});
+        // Cella occupata?
+        if let Some(b) = self.items.iter().position(|o| o.x == tx && o.y == ty) {
+            let target_name = self.items.get(b)?.name.clone();
+            if self.is_cestino(b) && !dragged_is_desktop {
+                return Some(format!("Sposta nel Cestino: {}", dragged_name));
+            }
+            if self.target_folder(b).is_some() {
+                if dragged_is_desktop { return Some("Annulla: un launcher non si sposta in una cartella".to_string()); }
+                return Some(format!("Sposta in {}: {}", target_name, dragged_name));
+            }
+            if self.open_with_cmd(b, &self.items.get(d)?.path.clone()).is_some() {
+                if dragged_is_desktop { return Some("Annulla: un launcher non si apre con un programma".to_string()); }
+                return Some(format!("Apri con {}: {}", target_name, dragged_name));
+            }
+            return Some(format!("Annulla: {} e` occupata", target_name));
+        }
+        // Cella vuota: sposta in griglia.
+        Some(format!("Sposta qui: {}", dragged_name))
+    }
     pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
         let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
         let cmd = match &it.kind {

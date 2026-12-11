@@ -83,6 +83,20 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &DesktopConfig, icons: &mut Icon
             let (dx, dy, dt, _) = st.cell_rect(cx, cy);
             p.rect_stroke(Rect::from_min_size(Pos2::new(dx, dy), vec2(dt, dt)), 4.0, Stroke::new(2.0, Color32::WHITE), StrokeKind::Inside);
         }
+        // Tooltip Windows: cosa sta per succedere, PRIMA del rilascio.
+        // Vicino al mouse, sotto e a destra, come Windows. Se esce dallo schermo, si sposta a sinistra/sopra.
+        if let (Some(text), Some((mx,my))) = (st.drop_tooltip(), st.drag_pos) {
+            let g = p.layout_no_wrap(text.clone(), font.clone(), Color32::WHITE);
+            let tw = g.size().x + 16.0; let th = 22.0;
+            let mut tx = mx + 16.0; let mut ty = my + 18.0;
+            if tx + tw > st.width - 8.0 { tx = mx - tw - 8.0; }
+            if ty + th > st.height - 8.0 { ty = my - th - 8.0; }
+            if tx < 8.0 { tx = 8.0; } if ty < 8.0 { ty = 8.0; }
+            let r = Rect::from_min_size(Pos2::new(tx, ty), vec2(tw, th));
+            p.rect_filled(r, 4.0, Color32::from_rgba_premultiplied(0, 0, 0, 210));
+            p.rect_stroke(r, 4.0, Stroke::new(1.0, Color32::from_rgba_premultiplied(255, 255, 255, 120)), StrokeKind::Inside);
+            p.text(Pos2::new(tx + 8.0, ty + 5.0), Align2::LEFT_TOP, text, font.clone(), Color32::WHITE);
+        }
     }
     // --- FANTASMA COMMENTATO, NON CANCELLATO ---
     // if let (Some(d), Some((mx,my))) = (st.dragging, st.drag_pos) {
