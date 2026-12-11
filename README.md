@@ -2,10 +2,10 @@
 
 Shell in Rust per labwc (Wayland), in stile barra di Windows con colori Breeze Dark.
 Programmi: `lumeju-panel` (barra, pannello rapido), `lumeju-menu` (menu applicazioni),
-`lumeju-calendar` (calendario), `lumeju-confirm` (in pausa).
+`lumeju-calendar` (calendario), `lumeju-confirm` (conferma con conto alla rovescia).
 Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (disegno).
 
-## Stato (v0.9)
+## Stato (v0.9.4 integrata: base v0.8 + menu/calendar v0.9.3)
 
 - Barra in basso (wlr-layer-shell, egui su wgpu): Start | app aperte | orologio | Mostra desktop.
 - Un pulsante per finestra aperta (nessun raggruppamento), icone vere, clic = porta in primo
@@ -27,6 +27,8 @@ Librerie: `lumeju-common` (configurazione, traduzioni, palette), `lumeju-gfx` (d
     ├── lumeju-panel.conf       barra e pannello rapido (vince su common)
     ├── labwc/                  rc.xml, autostart, environment  (labwc -C)
     ├── lumeju-menu.conf        menu applicazioni e preferiti (vince su common)
+    ├── lumeju-confirm.conf     comando e secondi di ogni azione di sessione
+    ├── fuzzel/fuzzel.ini       menu provvisorio alternativo (se [menu] command punta a fuzzel)
     ├── pcmanfm-qt/             profilo "lumeju": sfondo e icone del desktop
     └── azioni/*.desktop        Termina sessione, Riavvia, Spegni (visibili nei menu)
 
@@ -63,7 +65,7 @@ Si chiude con Esc, scegliendo un'applicazione, o se perde il fuoco della tastier
   `lumeju-menu.conf` li sovrascrive. Dopo la prima modifica il menu scrive in `lumeju-menu.conf`
   tutte le celle: con `link` se occupate, con le sole `x` e `y` se vuote.
 - Le azioni di sessione sono normali `.desktop` (`azioni/`), quindi compaiono nell'albero
-  (Sistema) e nella ricerca. Non passano ancora da lumeju-confirm.
+  (Sistema) e nella ricerca. Passano da `lumeju-confirm` (vedi sopra).
 - Non ancora: ripetizione dei tasti (tenere premuto Backspace), foto utente in JPEG.
 
 ## lumeju-calendar
@@ -102,10 +104,17 @@ Testi in file Fluent `<lingua>.ftl` (it, en, incorporati). Gli identificatori us
 `~/.local/share/lumeju/lang/`, poi `$XDG_DATA_DIRS/lumeju/lang/`, poi i file incorporati.
 Lingua in `[language]` di lumeju-common.conf.
 
+## lumeju-confirm
+
+`lumeju-confirm logout|reboot|shutdown`: finestra al centro con conto alla rovescia (Invio/OK subito,
+Esc/Annulla niente, allo scadere l'azione parte). Comando e secondi sono per azione, in
+`lumeju-confirm.conf`: sezioni `[logout]`, `[reboot]`, `[shutdown]` con `command` e `seconds`;
+se `seconds` manca vale `[session] confirm_seconds`. I file `azioni/*.desktop` lo chiamano
+e hanno i testi tradotti (`Name[it]=`).
+
 ## In pausa
 
-`lumeju-confirm` (conferma con conto alla rovescia per spegni/riavvia/termina sessione) è nel
-codice ma non è usato. Bloc Num sempre attivo all'avvio: rimandato.
+Bloc Num sempre attivo all'avvio di labwc: rimandato.
 
 ## Test
 
