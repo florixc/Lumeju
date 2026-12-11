@@ -36,13 +36,35 @@ impl WallpaperLoader {
         let c = Self::bg_color(cfg);
         (0.2126*(c.0 as f32/255.0) + 0.7152*(c.1 as f32/255.0) + 0.0722*(c.2 as f32/255.0))
     }
-    /// Colore testo + ombra per un'etichetta in quella zona: chiaro -> nero su ombra bianca,
-    /// scuro -> bianco su ombra nera. Soglia 0.55, cosi` i mezzi toni restano bianchi (piu` leggibili).
+    /// Luminanza media di TUTTO lo sfondo (versione facile alla Windows: un solo colore per tutte le etichette).
+    pub fn luminance_global(&self, cfg: &DesktopConfig) -> f32 {
+        if let Some((tw, th, data)) = &self.thumb {
+            if !data.is_empty() {
+                let mut sum = 0f32; let mut n = 0f32;
+                for i in (0..data.len()).step_by(4) {
+                    if i+2 < data.len() {
+                        sum += 0.2126*(data[i] as f32/255.0) + 0.7152*(data[i+1] as f32/255.0) + 0.0722*(data[i+2] as f32/255.0); n += 1.0;
+                    }
+                }
+                if n > 0.0 { return sum/n; }
+            }
+        }
+        let c = Self::bg_color(cfg);
+        0.2126*(c.0 as f32/255.0) + 0.7152*(c.1 as f32/255.0) + 0.0722*(c.2 as f32/255.0)
+    }
+    fn pair_for_lum(lum: f32) -> (egui::Color32, egui::Color32) {
+        if lum > 0.55 { (egui::Color32::BLACK, egui::Color32::WHITE) } else { (egui::Color32::WHITE, egui::Color32::BLACK) }
+    }
+    /// Colore testo + ombra per un'etichetta, secondo [desktop] label_color:
+    /// - "auto" (default, come Windows): un solo colore per tutte, dalla luminanza media di tutto lo sfondo.
+    /// - "white" / "black": sempre quello.
+    /// - "local": per ogni etichetta, dalla luminanza sotto quella etichetta (piu` preciso su sfondi meta` chiari meta` scuri).
     pub fn label_colors(&self, cfg: &DesktopConfig, x: f32, y: f32, w: f32, h: f32, sw: f32, sh: f32) -> (egui::Color32, egui::Color32) {
-        if self.luminance_at(cfg, x, y, w, h, sw, sh) > 0.55 {
-            (egui::Color32::BLACK, egui::Color32::WHITE)
-        } else {
-            (egui::Color32::WHITE, egui::Color32::BLACK)
+        match cfg.desktop.label_color.trim().to_ascii_lowercase().as_str() {
+            "white" | "bianco" => (egui::Color32::WHITE, egui::Color32::BLACK),
+            "black" | "nero" => (egui::Color32::BLACK, egui::Color32::WHITE),
+            "local" | "per-icon" | "per-icona" => Self::pair_for_lum(self.luminance_at(cfg, x, y, w, h, sw, sh)),
+            _ => Self::pair_for_lum(self.luminance_global(cfg)),
         }
     }
 

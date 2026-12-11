@@ -1,0 +1,1 @@
+Lumeju 0.9.10.4 - desktop: [desktop] label_color in common (auto=white/black/local). Default auto = come Windows: un solo colore per tutte le etichette dalla luminanza media di tutto lo sfondo.

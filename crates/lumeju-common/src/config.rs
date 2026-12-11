@@ -553,11 +553,11 @@ pub struct DesktopItem { pub x: u32, pub y: u32, pub link: String }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct DesktopSettings {
-    pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String, pub wallpaper_color: String,
+    pub dir: String, pub icon: u32, pub tile: u32, pub gap: u32, pub columns: u32, pub wallpaper: String, pub wallpaper_color: String, pub label_color: String,
     pub items: Vec<DesktopItem>,
 }
 impl Default for DesktopSettings {
-    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), wallpaper_color: String::new(), items: Vec::new() } }
+    fn default() -> Self { DesktopSettings { dir: String::new(), icon: 48, tile: 80, gap: 8, columns: 0, wallpaper: String::new(), wallpaper_color: String::new(), label_color: "auto".to_string(), items: Vec::new() } }
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
