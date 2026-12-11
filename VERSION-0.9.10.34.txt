@@ -1,0 +1,1 @@
+Lumeju 0.9.10.34 - Versione tema Lumeju-icons: icons/Lumeju-icons/index.theme (Inherits Papirus) + README + script crea-lumeju-icons.sh che sposta lumeju-start.svg / lumeju-show-desktop.svg da scalable/apps (spuria) a Lumeju-icons/ + crea start-here-lumeju.svg. Ora icons/ = KFaenza-Papirus + Lumeju-icons, niente piu scalable/ spuria.

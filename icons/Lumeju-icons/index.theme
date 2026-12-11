@@ -1,0 +1,17 @@
+[Icon Theme]
+Name=Lumeju-icons
+Comment=Lumeju - Papirus + Start Lumeju
+Inherits=Papirus,Papirus-Dark,hicolor
+Directories=scalable/apps,48x48/apps
+
+[scalable/apps]
+Size=48
+Type=Scalable
+MinSize=1
+MaxSize=512
+Context=Applications
+
+[48x48/apps]
+Size=48
+Type=Fixed
+Context=Applications
