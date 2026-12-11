@@ -209,7 +209,17 @@ impl State {
     }
     fn is_cestino(&self, idx: usize) -> bool {
         let it = match self.items.get(idx) { Some(v) => v, None => return false };
-        it.name.eq_ignore_ascii_case("Cestino") || it.path.to_string_lossy().contains("Trash")
+        if it.name.eq_ignore_ascii_case("Cestino") { return true; }
+        if it.path.to_string_lossy().contains("Trash") { return true; }
+        if it.link.to_string_lossy().contains("Trash") { return true; }
+        // Launcher .desktop che punta a trash:/// o a ~/.local/share/Trash
+        if let Kind::Desktop { exec, url, .. } = &it.kind {
+            if url.contains("trash:") || exec.contains("Trash") || exec.contains("trash:") { return true; }
+        }
+        if let Kind::Symlink { target } = &it.kind {
+            if target.to_string_lossy().contains("Trash") { return true; }
+        }
+        false
     }
     // Ritorna il comando "apri con" per il target, con %f/%F/%u/%U sostituiti dal file trascinato.
     fn open_with_cmd(&self, target_idx: usize, dragged_path: &PathBuf) -> Option<String> {
@@ -331,6 +341,60 @@ impl State {
         }
         self.save();
     }
+
+    // Cestino senza dipendere da `gio` (su Debian core puo` mancare libglib2.0-bin).
+    // 1) gio trash (se c'e`)
+    // 2) trash-cli (se c'e`)
+    // 3) Manuale, spec freedesktop: sposta in ~/.local/share/Trash/files/ + file .trashinfo in .../Trash/info/
+    fn trash_file(path: &PathBuf) -> bool {
+        // 1) gio
+        if std::process::Command::new("gio").arg("trash").arg(path).status().map(|st| st.success()).unwrap_or(false) {
+            return true;
+        }
+        // 2) trash-cli
+        if std::process::Command::new("trash").arg(path).status().map(|st| st.success()).unwrap_or(false) {
+            return true;
+        }
+        // 3) Manuale
+        let home = match std::env::var_os("HOME") { Some(h) => PathBuf::from(h), None => return false };
+        let trash_dir = home.join(".local/share/Trash");
+        let files_dir = trash_dir.join("files");
+        let info_dir = trash_dir.join("info");
+        if std::fs::create_dir_all(&files_dir).is_err() { return false; }
+        if std::fs::create_dir_all(&info_dir).is_err() { return false; }
+        let name = match path.file_name() { Some(n) => n.to_string_lossy().into_owned(), None => return false };
+        // Se esiste gia`, aggiungi .1, .2...
+        let mut dest = files_dir.join(&name);
+        let mut info = info_dir.join(format!("{}.trashinfo", name));
+        let mut i = 1;
+        while dest.exists() || info.exists() {
+            dest = files_dir.join(format!("{}.{}", name, i));
+            info = info_dir.join(format!("{}.{}.trashinfo", name, i));
+            i += 1;
+        }
+        if std::fs::rename(path, &dest).is_err() { return false; }
+        // .trashinfo: Path assoluto (url-encoded) + data
+        let abs = if path.is_absolute() { path.clone() } else { std::env::current_dir().unwrap_or(home.clone()).join(path) };
+        // url-encode minimale: % -> %25, spazio -> %20, resto lasciato com'e`
+        let encoded = abs.to_string_lossy().replace('%', "%25").replace(' ', "%20");
+        // Data in formato YYYY-MM-DDTHH:MM:SS (senza chrono: usa date Unix via `date`? No: calcola da SystemTime con algoritmo civile)
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let days = (secs / 86400) as i64; let rem = secs % 86400;
+        let (hh, mm, ss) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+        // Giorni -> data civile (algoritmo di Howard Hinnant)
+        let z = days + 719468;
+        let era = if z >= 0 { z } else { z - 146096 } / 146097;
+        let doe = z - era * 146097;
+        let yoe = (doe - doe/1460 + doe/36524 - doe/146096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365*yoe + yoe/4 - yoe/100);
+        let mp = (5*doy + 2)/153;
+        let d = doy - (153*mp+2)/5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = if m <= 2 { y + 1 } else { y };
+        let content = format!("[Trash Info]\nPath={}\nDeletionDate={:04}-{:02}-{:02}T{:02}:{:02}:{:02}\n", encoded, y, m, d, hh, mm, ss);
+        std::fs::write(&info, content).is_ok()
+    }
     // Tooltip Windows: cosa sta per succedere, PRIMA del rilascio. SOLO su cella piena.
     // Si calcola solo quando cambia la cella (drag_cell), quindi non costa niente durante il drag.
     // Ritorna None se non c'e` drag o se la cella e` quella di partenza.
@@ -364,6 +428,14 @@ impl State {
     }
     pub fn open_command(&self, idx: usize, admin: bool) -> Option<String> {
         let it = self.items.get(idx)?; let prefix = if admin { "pkexec " } else { "" };
+        // Cestino: trash:/// non e` una cartella vera, xdg-open non lo apre in pcmanfm.
+        // Si apre la cartella vera: ~/.local/share/Trash/files con pcmanfm-qt.
+        if self.is_cestino(idx) {
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("~"));
+            let files = home.join(".local/share/Trash/files");
+            let _ = std::fs::create_dir_all(&files);
+            return Some(format!("{prefix}pcmanfm-qt {}", shell_quote(&files.to_string_lossy())));
+        }
         let cmd = match &it.kind {
             Kind::Desktop { exec, url, is_link } => {
                 if *is_link && !url.is_empty() { format!("{prefix}xdg-open {}", shell_quote(url)) }
@@ -445,7 +517,7 @@ impl State {
                         let dragged_is_desktop = matches!(self.items[d].kind, Kind::Desktop{..});
                         if self.is_cestino(b) {
                             // Su Cestino -> cestina (gio trash). Se fallisce, annulla.
-                            let ok = std::process::Command::new("gio").arg("trash").arg(&dragged_path).status().map(|st| st.success()).unwrap_or(false);
+                            let ok = Self::trash_file(&dragged_path);
                             if ok { let _ = self.rescan(); self.save(); }
                             // In ogni caso niente scambio, niente spostamento in griglia.
                         } else if let Some(folder) = self.target_folder(b) {
