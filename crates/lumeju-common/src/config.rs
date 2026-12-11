@@ -1,0 +1,160 @@
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::palette::Palette;
+
+pub const DIR_NAME: &str = "lumeju";
+pub const COMMON_CONF: &str = "lumeju-common.conf";
+pub const PANEL_CONF: &str = "lumeju-panel.conf";
+pub const DESKTOP_CONF: &str = "lumeju-desktop.conf";
+
+/// ~/.config/lumeju (rispetta XDG_CONFIG_HOME).
+pub fn config_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join(DIR_NAME)
+}
+
+/// ~/.local/state/lumeju (rispetta XDG_STATE_HOME). Per i file scritti dai programmi.
+pub fn state_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join(DIR_NAME)
+}
+
+/// Legge un file TOML. Se manca restituisce None senza errore; se è
+/// illeggibile o non valido scrive un avviso su stderr e restituisce None.
+fn read_table(path: &Path) -> Option<toml::Table> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            eprintln!("lumeju: non riesco a leggere {}: {e}", path.display());
+            return None;
+        }
+    };
+    match text.parse::<toml::Table>() {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("lumeju: {} non è valido, lo ignoro: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// Fusione "l'ultimo vince": i valori di `over` sostituiscono quelli di `base`;
+/// le tabelle si fondono chiave per chiave.
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (k, v) in over {
+        match (base.get_mut(&k), v) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
+            (_, v) => {
+                base.insert(k, v);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Alignment {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupWindows {
+    Always,
+    Never,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct PanelSettings {
+    /// Altezza in pixel logici.
+    pub height: u32,
+    pub alignment: Alignment,
+    pub group_windows: GroupWindows,
+    /// Numero massimo di puntini per un pulsante raggruppato.
+    pub max_dots: u32,
+}
+
+impl Default for PanelSettings {
+    fn default() -> Self {
+        PanelSettings {
+            height: 40,
+            alignment: Alignment::Center,
+            group_windows: GroupWindows::Always,
+            max_dots: 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PanelConfig {
+    pub colors: Palette,
+    pub panel: PanelSettings,
+}
+
+/// Carica la configurazione del pannello: predefiniti, poi common, poi panel.
+pub fn load_panel() -> PanelConfig {
+    load_panel_from(&config_dir())
+}
+
+pub fn load_panel_from(dir: &Path) -> PanelConfig {
+    let mut merged = toml::Table::new();
+    for name in [COMMON_CONF, PANEL_CONF] {
+        if let Some(t) = read_table(&dir.join(name)) {
+            merge(&mut merged, t);
+        }
+    }
+    match merged.try_into::<PanelConfig>() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("lumeju: configurazione non valida, uso i predefiniti: {e}");
+            PanelConfig::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(s: &str) -> toml::Table {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_last_file_wins() {
+        let mut base = t("[panel]\nheight = 32\nmax_dots = 2\n");
+        merge(&mut base, t("[panel]\nheight = 48\n"));
+        let c: PanelConfig = base.try_into().unwrap();
+        assert_eq!(c.panel.height, 48);
+        assert_eq!(c.panel.max_dots, 2);
+    }
+
+    #[test]
+    fn defaults_when_empty() {
+        let c: PanelConfig = toml::Table::new().try_into().unwrap();
+        assert_eq!(c.panel.height, 40);
+        assert_eq!(c.colors.bar_bg.0, 0x13);
+    }
+
+    #[test]
+    fn colors_are_parsed() {
+        let c: PanelConfig = t("[colors]\nbar_bg = \"#102030\"\n").try_into().unwrap();
+        assert_eq!((c.colors.bar_bg.0, c.colors.bar_bg.1, c.colors.bar_bg.2), (0x10, 0x20, 0x30));
+        assert_eq!(c.colors.indicator.1, 0xae);
+    }
+}
