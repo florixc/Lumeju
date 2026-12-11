@@ -77,6 +77,46 @@ pub enum GroupWindows {
     Never,
 }
 
+/// Espande "~/..." nella cartella home (le shell non lo fanno nei file .conf).
+pub fn expand_tilde(p: &str) -> PathBuf {
+    if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = std::env::var_os("HOME") {
+            return PathBuf::from(h).join(rest);
+        }
+    }
+    PathBuf::from(p)
+}
+
+/// Sezione [icons], condivisa da tutti i programmi (sta in lumeju-common.conf).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct IconSettings {
+    /// Tema icone freedesktop; "hicolor" resta sempre il tema di riserva.
+    pub theme: String,
+    /// Cartelle in più dove cercare un'icona per nome (file `nome.svg` o `nome.png`).
+    pub extra_dirs: Vec<String>,
+}
+
+impl Default for IconSettings {
+    fn default() -> Self {
+        IconSettings { theme: "Papirus".into(), extra_dirs: Vec::new() }
+    }
+}
+
+/// Sezione [launcher]: il pulsante Start.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct LauncherSettings {
+    /// Nome di un'icona (tema o extra_dirs) oppure percorso assoluto.
+    pub icon: String,
+}
+
+impl Default for LauncherSettings {
+    fn default() -> Self {
+        LauncherSettings { icon: "lumeju-start".into() }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct PanelSettings {
@@ -86,6 +126,9 @@ pub struct PanelSettings {
     pub group_windows: GroupWindows,
     /// Numero massimo di puntini per un pulsante raggruppato.
     pub max_dots: u32,
+    /// Mostra il pulsante Mostra desktop all'estrema destra.
+    pub show_desktop: bool,
+    pub show_desktop_icon: String,
 }
 
 impl Default for PanelSettings {
@@ -95,6 +138,8 @@ impl Default for PanelSettings {
             alignment: Alignment::Center,
             group_windows: GroupWindows::Always,
             max_dots: 3,
+            show_desktop: true,
+            show_desktop_icon: "lumeju-show-desktop".into(),
         }
     }
 }
@@ -103,6 +148,8 @@ impl Default for PanelSettings {
 #[serde(default)]
 pub struct PanelConfig {
     pub colors: Palette,
+    pub icons: IconSettings,
+    pub launcher: LauncherSettings,
     pub panel: PanelSettings,
 }
 
@@ -149,6 +196,18 @@ mod tests {
         let c: PanelConfig = toml::Table::new().try_into().unwrap();
         assert_eq!(c.panel.height, 40);
         assert_eq!(c.colors.bar_bg.0, 0x13);
+    }
+
+    #[test]
+    fn icons_and_launcher_sections() {
+        let c: PanelConfig = t("[icons]\ntheme = \"Papirus-Dark\"\nextra_dirs = [\"~/x\"]\n[launcher]\nicon = \"foo\"\n[panel]\nshow_desktop = false\n")
+            .try_into()
+            .unwrap();
+        assert_eq!(c.icons.theme, "Papirus-Dark");
+        assert_eq!(c.icons.extra_dirs, vec!["~/x".to_string()]);
+        assert_eq!(c.launcher.icon, "foo");
+        assert!(!c.panel.show_desktop);
+        assert_eq!(c.panel.show_desktop_icon, "lumeju-show-desktop");
     }
 
     #[test]

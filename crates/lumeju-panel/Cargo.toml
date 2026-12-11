@@ -8,7 +8,7 @@ description = "Barra delle applicazioni per labwc (Wayland, wlr-layer-shell)"
 [dependencies]
 lumeju-common = { path = "../lumeju-common" }
 # "system" = usa libwayland-client.so: serve a wgpu per ottenere il puntatore wl_display.
-smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system"] }
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["system", "calloop"] }
 wgpu = "30"
 # default_fonts = font incorporati (senza, il testo compare come quadratini)
 egui = { version = "0.38", features = ["default_fonts"] }
@@ -16,3 +16,6 @@ egui-wgpu = { version = "0.38", default-features = false }
 pollster = "1"
 raw-window-handle = "0.6"
 wayland-protocols-wlr = { version = "0.3.12", default-features = false, features = ["client"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+freedesktop-icons = "0.4.0"
+resvg = { version = "0.50.0", default-features = false }

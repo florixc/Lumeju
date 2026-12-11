@@ -4,7 +4,9 @@ use std::ptr::NonNull;
 
 use lumeju_common::config::PanelConfig;
 
-use crate::bar::{self, WindowView};
+use crate::bar::{self, ClockText, WindowView};
+use crate::icons::IconLoader;
+use crate::layout::{self, Target};
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
 };
@@ -35,6 +37,7 @@ pub struct Renderer {
     alpha_mode: wgpu::CompositeAlphaMode,
     present_mode: wgpu::PresentMode,
     egui_renderer: egui_wgpu::Renderer,
+    icons: IconLoader,
 }
 
 impl Renderer {
@@ -96,7 +99,10 @@ impl Renderer {
         // Niente animazioni: tutti i cambi di stato sono immediati.
         ctx.global_style_mut(|s| s.animation_time = 0.0);
 
+        let icons = IconLoader::new(&cfg.icons);
+
         Renderer {
+            icons,
             cfg,
             ctx,
             surface,
@@ -110,7 +116,7 @@ impl Renderer {
     }
 
     /// Disegna un fotogramma. `width`/`height` in pixel logici, `scale` intera.
-    pub fn draw(&mut self, width: u32, height: u32, scale: f32, windows: &[WindowView]) {
+    pub fn draw(&mut self, width: u32, height: u32, scale: f32, windows: &[WindowView], hover: Option<Target>) {
         let px_w = (width as f32 * scale) as u32;
         let px_h = (height as f32 * scale) as u32;
         if px_w == 0 || px_h == 0 {
@@ -141,8 +147,11 @@ impl Renderer {
             )),
             ..Default::default()
         };
-        let cfg = self.cfg.clone();
-        let output = self.ctx.run_ui(raw, |ui| bar::draw(ui, &cfg, windows));
+        let now = chrono::Local::now();
+        let clock = ClockText { time: now.format("%H:%M").to_string(), date: now.format("%d/%m/%y").to_string() };
+        let lay = layout::compute(&self.cfg, width as f32, height as f32, windows.len());
+        let (cfg, icons) = (&self.cfg, &mut self.icons);
+        let output = self.ctx.run_ui(raw, |ui| bar::draw(ui, cfg, &lay, windows, icons, hover, &clock, scale));
         let paint_jobs = self.ctx.tessellate(output.shapes, output.pixels_per_point);
 
         // egui pretende che le "textures_delta" vengano consumate (anche se

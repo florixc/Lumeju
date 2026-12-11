@@ -2,14 +2,20 @@
 
 Shell in Rust per labwc (Wayland), in stile Breeze Dark / barra di Windows.
 
-## Stato (v0.1)
+## Stato (v0.2)
 
 `lumeju-panel`: barra in basso con wlr-layer-shell, disegnata con egui su wgpu.
 - Legge `~/.config/lumeju/lumeju-common.conf` e poi `lumeju-panel.conf` (l'ultimo vince).
-- Zone previste: Start | app aperte | tray+orologio | Mostra desktop.
-- Vivi per ora: icona Start (senza menu) e un pulsante per ogni finestra aperta
-  (nessun raggruppamento), con titolo, stato attiva e segmento verde.
-- Non ancora: clic, icone vere, app fissate, tray, orologio, ricarica a caldo.
+- Zone: Start | app aperte | orologio | Mostra desktop.
+- Un pulsante per ogni finestra aperta (nessun raggruppamento), con icona vera
+  (dal file .desktop o dal nome dell'app_id), titolo e segmento verde.
+- Clic sinistro su un pulsante: porta in primo piano; se è già in primo piano la
+  riduce a icona; se è ridotta la ripristina.
+- Orologio su due righe (ora e data), aggiornato all'inizio di ogni minuto.
+- Icone di Start e Mostra desktop cercate per nome: extra_dirs, poi tema, poi hicolor.
+  Se non ci sono, compaiono dei segnaposto.
+- Non ancora: menu Start (sinistro) e menu speciale (destro), Mostra desktop,
+  app fissate, raggruppamento, tray, ricarica a caldo dei .conf.
 
 ## Compilare (nella VM)
 
