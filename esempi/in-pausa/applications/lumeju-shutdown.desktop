@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spegni
+Name[en]=Shut down
+Comment=Spegnere il computer
+Exec=lumeju-confirm shutdown
+Icon=system-shutdown
+Terminal=false
+Categories=System;
+Keywords=spegni;arresta;shutdown;poweroff;

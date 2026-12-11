@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Termina sessione
+Name[en]=Log out
+Comment=Terminare la sessione
+Exec=lumeju-confirm logout
+Icon=system-log-out
+Terminal=false
+Categories=System;
+Keywords=esci;disconnetti;logout;

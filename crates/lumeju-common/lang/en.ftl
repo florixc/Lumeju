@@ -32,3 +32,13 @@ confirm-text-logout = The session ends in { $seconds } s.
 confirm-text-reboot = The computer restarts in { $seconds } s.
 confirm-text-shutdown = The computer shuts down in { $seconds } s.
 confirm-hint = Enter: confirm    Esc: cancel
+
+# --- Quick panel ---
+quick-wifi = Wi-Fi
+quick-bluetooth = Bluetooth
+quick-volume = Volume
+quick-brightness = Brightness
+quick-airplane = Airplane mode
+quick-settings = Settings
+quick-state-on = On
+quick-state-off = Off

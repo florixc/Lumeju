@@ -8,6 +8,7 @@ mod bar;
 mod icons;
 mod layout;
 mod menu;
+mod quick;
 mod toplevels;
 
 use std::num::NonZeroU32;
@@ -23,6 +24,7 @@ use lumeju_common::{
     i18n::Translator,
 };
 use menu::{Menu, MenuAction, MenuItem};
+use quick::{Quick, QuickMsg};
 use lumeju_gfx::{Canvas, Gpu};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Surface},
@@ -30,6 +32,7 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
+            channel::{self, Event as ChannelEvent},
             signals::{Signal, Signals},
             timer::{TimeoutAction, Timer},
             EventLoop,
@@ -81,6 +84,7 @@ fn main() {
     let cfg = config::load_panel();
     let height = cfg.panel.height;
     let tr = Translator::load(&cfg.language);
+    let (quick_tx, quick_rx) = channel::channel::<QuickMsg>();
 
     let conn = Connection::connect_to_env().expect("impossibile collegarsi a Wayland");
     let (globals, event_queue) = registry_queue_init(&conn).expect("registro Wayland");
@@ -135,6 +139,8 @@ fn main() {
         pointer_pos: None,
         hover: None,
         menu: None,
+        quick: None,
+        quick_tx,
         desktop_hidden: None,
         start_child: None,
     };
@@ -148,6 +154,14 @@ fn main() {
     handle
         .insert_source(sigusr1, |_, _, app| app.reload())
         .expect("sorgente SIGUSR1");
+    // Risultati dei comandi del pannello rapido (eseguiti in thread).
+    handle
+        .insert_source(quick_rx, |event, _, app| {
+            if let ChannelEvent::Msg(m) = event {
+                app.on_quick_msg(m);
+            }
+        })
+        .expect("canale del pannello rapido");
     // Orologio: ridisegna all'inizio di ogni minuto, mai di più.
     handle
         .insert_source(Timer::from_duration(until_next_minute()), |_, _, app| {
@@ -161,6 +175,7 @@ fn main() {
     }
     // Le superfici wgpu vanno distrutte prima di quelle Wayland.
     app.menu = None;
+    app.quick = None;
     drop(app.bar);
     drop(app.layer);
 }
@@ -192,6 +207,8 @@ struct App {
     pointer_pos: Option<Pos2>,
     hover: Option<Target>,
     menu: Option<Menu>,
+    quick: Option<Quick>,
+    quick_tx: channel::Sender<QuickMsg>,
     /// Finestre ridotte a icona da "Mostra desktop", da ripristinare al clic successivo.
     desktop_hidden: Option<Vec<ZwlrForeignToplevelHandleV1>>,
     /// Il menu applicazioni (programma esterno) se è in esecuzione.
@@ -343,7 +360,12 @@ impl App {
     /// Clic destro: menu della finestra sotto il mouse.
     fn right_click(&mut self, qh: &QueueHandle<Self>, serial: u32) {
         let lay = self.layout();
-        let Some(Target::Window(i)) = self.pointer_pos.and_then(|p| lay.hit(p)) else {
+        let target = self.pointer_pos.and_then(|p| lay.hit(p));
+        if target == Some(Target::ShowDesktop) {
+            self.open_quick(qh, &lay, serial);
+            return;
+        }
+        let Some(Target::Window(i)) = target else {
             return;
         };
         let Some(w) = self.window_at(i) else { return };
@@ -361,6 +383,7 @@ impl App {
     /// Apre un menu sopra `anchor` (rettangolo in coordinate logiche della barra).
     fn open_menu(&mut self, qh: &QueueHandle<Self>, anchor: egui::Rect, items: Vec<MenuItem>, serial: u32) {
         self.menu = None;
+        self.quick = None;
         let Some(seat) = self.seat.clone() else { return };
         let (w, h) = menu::size_for(items.len());
 
@@ -381,6 +404,136 @@ impl App {
 
         let canvas = Canvas::new(&self.gpu, self.gpu.surface_for(popup.wl_surface()));
         self.menu = Some(Menu::new(canvas, popup, items));
+    }
+
+    fn redraw_quick(&mut self) {
+        if let Some(q) = &mut self.quick {
+            q.draw(&self.gpu, &self.cfg, &mut self.icons, &self.tr, self.scale);
+        }
+    }
+
+    /// Pannello rapido: si apre sopra Mostra desktop, allineato a destra.
+    fn open_quick(&mut self, qh: &QueueHandle<Self>, lay: &layout::Layout, serial: u32) {
+        self.menu = None;
+        self.quick = None;
+        let Some(seat) = self.seat.clone() else { return };
+        let Some((items, placed, size)) = quick::prepare(&self.cfg, &self.tr) else {
+            return;
+        };
+        let anchor = lay.show_desktop.unwrap_or(lay.clock);
+        let Ok(positioner) = XdgPositioner::new(&self.xdg_shell) else { return };
+        positioner.set_size(size.0 as i32, size.1 as i32);
+        positioner.set_anchor_rect(anchor.min.x as i32, anchor.min.y as i32, anchor.width() as i32, anchor.height() as i32);
+        positioner.set_anchor(xdg_positioner::Anchor::TopRight);
+        positioner.set_gravity(xdg_positioner::Gravity::TopLeft);
+        positioner.set_constraint_adjustment(xdg_positioner::ConstraintAdjustment::SlideX);
+        let surface = Surface::new(&self.compositor, qh).expect("superficie del pannello rapido");
+        let Ok(popup) = Popup::from_surface(None, &positioner, qh, surface, &self.xdg_shell) else { return };
+        self.layer.get_popup(popup.xdg_popup());
+        popup.xdg_popup().grab(&seat, serial);
+        popup.wl_surface().commit();
+
+        let canvas = Canvas::new(&self.gpu, self.gpu.surface_for(popup.wl_surface()));
+        let q = Quick::new(canvas, popup, &self.cfg, items, placed, size);
+        for it in &q.items {
+            quick::refresh(&self.quick_tx, &it.def);
+        }
+        self.quick = Some(q);
+    }
+
+    /// Un comando ha finito: aggiorna la voce corrispondente.
+    fn on_quick_msg(&mut self, m: QuickMsg) {
+        let Some(q) = &mut self.quick else { return };
+        let Some(idx) = q.items.iter().position(|i| i.def.id == m.id) else { return };
+        let dragging = q.drag == Some(idx);
+        let it = &mut q.items[idx];
+        if let Some(on) = m.on {
+            it.on = on;
+        }
+        if let (Some(v), false) = (m.value, dragging) {
+            it.value = v;
+        }
+        it.detail = m.detail;
+        self.redraw_quick();
+    }
+
+    /// Manda il valore di un cursore al comando `set`.
+    fn quick_send_value(&self, idx: usize, value: u32) {
+        let Some(q) = &self.quick else { return };
+        let def = &q.items[idx].def;
+        if let Some(cmd) = def.set.as_ref().map(|s| s.replace("{}", &value.to_string())) {
+            quick::run_then_refresh(&self.quick_tx, def, cmd);
+        }
+    }
+
+    fn quick_pointer(&mut self, kind: &PointerEventKind, pos: Pos2) {
+        use lumeju_common::quick::ItemKind;
+        match kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                let Some(q) = &mut self.quick else { return };
+                if let Some(idx) = q.drag {
+                    let v = q.slider_value(idx, pos.x);
+                    q.items[idx].value = v;
+                    let due = q.last_set.elapsed() > Duration::from_millis(80);
+                    if due {
+                        q.last_set = std::time::Instant::now();
+                        self.quick_send_value(idx, v);
+                    }
+                    self.redraw_quick();
+                } else {
+                    let h = q.hit(pos);
+                    if h != q.hover {
+                        q.hover = h;
+                        self.redraw_quick();
+                    }
+                }
+            }
+            PointerEventKind::Leave { .. } => {
+                if let Some(q) = &mut self.quick {
+                    if q.drag.is_none() && q.hover.is_some() {
+                        q.hover = None;
+                        self.redraw_quick();
+                    }
+                }
+            }
+            PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
+                let Some(q) = &mut self.quick else { return };
+                let Some(idx) = q.hit(pos) else { return };
+                match q.items[idx].def.kind {
+                    ItemKind::Toggle => {
+                        let it = &mut q.items[idx];
+                        let cmd = if it.on { it.def.off.clone() } else { it.def.on.clone() };
+                        it.on = !it.on; // subito, poi il comando conferma
+                        if let Some(cmd) = cmd {
+                            quick::run_then_refresh(&self.quick_tx, &it.def, cmd);
+                        }
+                        self.redraw_quick();
+                    }
+                    ItemKind::Link => {
+                        if let Some(cmd) = q.items[idx].def.run.clone() {
+                            quick::spawn_detached(&cmd);
+                        }
+                        self.quick = None;
+                    }
+                    ItemKind::Slider => {
+                        let v = q.slider_value(idx, pos.x);
+                        q.drag = Some(idx);
+                        q.items[idx].value = v;
+                        q.last_set = std::time::Instant::now();
+                        self.quick_send_value(idx, v);
+                        self.redraw_quick();
+                    }
+                }
+            }
+            PointerEventKind::Release { button, .. } if *button == BTN_LEFT => {
+                let Some(q) = &mut self.quick else { return };
+                if let Some(idx) = q.drag.take() {
+                    let v = q.items[idx].value;
+                    self.quick_send_value(idx, v);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn run_action(&mut self, action: MenuAction) {
@@ -458,13 +611,22 @@ impl PopupHandler for App {
                 m.configured = true;
             }
         }
+        if let Some(q) = &mut self.quick {
+            if q.popup.wl_surface() == popup.wl_surface() {
+                q.configured = true;
+            }
+        }
         self.redraw_menu();
+        self.redraw_quick();
     }
 
     fn done(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, popup: &Popup) {
         // Il compositore ha chiuso il menu (clic fuori): lo distruggiamo.
         if self.menu.as_ref().is_some_and(|m| m.popup.wl_surface() == popup.wl_surface()) {
             self.menu = None;
+        }
+        if self.quick.as_ref().is_some_and(|q| q.popup.wl_surface() == popup.wl_surface()) {
+            self.quick = None;
         }
     }
 }
@@ -510,6 +672,12 @@ impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
             let pos = Pos2::new(event.position.0 as f32, event.position.1 as f32);
+
+            // Eventi sul pannello rapido
+            if self.quick.as_ref().is_some_and(|q| q.popup.wl_surface() == &event.surface) {
+                self.quick_pointer(&event.kind, pos);
+                continue;
+            }
 
             // Eventi sul menu a comparsa
             if self.menu.as_ref().is_some_and(|m| m.popup.wl_surface() == &event.surface) {

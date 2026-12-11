@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::palette::Palette;
+use crate::quick::QuickSettings;
 
 pub const DIR_NAME: &str = "lumeju";
 pub const COMMON_CONF: &str = "lumeju-common.conf";
@@ -206,6 +207,7 @@ pub struct PanelConfig {
     pub launcher: LauncherSettings,
     pub menu: MenuSettings,
     pub panel: PanelSettings,
+    pub quick: QuickSettings,
 }
 
 /// Legge common e poi il file del programma, e li fonde (l'ultimo vince).
