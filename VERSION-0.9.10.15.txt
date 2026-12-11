@@ -1,1 +1,0 @@
-Lumeju 0.9.10.15 - copia pcmanfm: superficie wgpu configurata una volta per dimensione (non ogni frame), redraw throttled a max 30fps, frame finale del drag forzato.

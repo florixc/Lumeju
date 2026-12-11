@@ -1,1 +1,0 @@
-Lumeju 0.9.10.33 - Fix icone lanciatori sul panel (in sospeso): panel IconLoader ora cerca Papirus diretto come il desktop, + fallback start-here-lumeju -> start-here -> lumeju-start. Launcher default = start-here-lumeju. + GitHub: .gitignore, LICENSE MIT, README.md.

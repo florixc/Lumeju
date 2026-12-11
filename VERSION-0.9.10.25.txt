@@ -1,1 +1,0 @@
-Lumeju 0.9.10.25 - fix: save() aggiornava il file ma non la cfg in memoria, il rescan ogni 10s rimetteva le icone alle posizioni vecchie. Ora save() aggiorna prima la cfg, poi il file. Dopo spostamento in cartella/cestino, cfg sincronizzata.

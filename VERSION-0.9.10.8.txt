@@ -1,1 +1,0 @@
-Lumeju 0.9.10.8 - sessione nuova: autostart = solo lumeju-start, [startup.item.files] = lumeju-desktop (non pcmanfm-qt --desktop), lumeju-session con commento aggiornato.

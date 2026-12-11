@@ -1,1 +1,0 @@
-Lumeju 0.9.10.6 - fix build lumeju-desktop: wl_keyboard import, Outcome::Close, image 0.25 resize_to_fill -> resize+crop, from_rgba_premultiplied &[u8], ColorImage::pixels().

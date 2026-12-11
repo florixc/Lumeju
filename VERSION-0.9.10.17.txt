@@ -1,1 +1,0 @@
-Lumeju 0.9.10.17 - drag fluido: fantasma segue mouse, cella destinazione contornata, throttle 60fps durante drag / 30fps fuori, drag_pos aggiornato ogni movimento.

@@ -1,1 +1,0 @@
-Lumeju 0.9.10.7 - fix ultimo E0308 wallpaper.rs:98: &rgba (seconda occorrenza from_rgba_premultiplied).

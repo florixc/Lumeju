@@ -1,7 +1,0 @@
-lumeju 0.9.8
-- panel: disegna la tray, clic -> lumeju-tray --activate
-- panel: menu tasto destro Nuova finestra
-- menu: rescan_secs in [menu]
-- nuovo: lumeju-start con [startup]
-- installa.sh installa anche lumeju-tray e lumeju-start
-- esempio: [startup] + [tray] in lumeju-common.conf

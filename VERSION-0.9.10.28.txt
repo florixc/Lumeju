@@ -1,1 +1,0 @@
-Lumeju 0.9.10.28 - Cestino: apre con xdg-open su ~/.local/share/Trash/files, NIENTE pcmanfm-qt hardcoded. Usa il file manager predefinito da mimeapps.list.

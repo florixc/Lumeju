@@ -1,1 +1,0 @@
-Lumeju 0.9.10.30 - Home/Cestino: icone Papirus user-home/user-trash anche se sono symlink (prima prendevano folder generico). IconLoader: cerca Papirus per percorso diretto prima di freedesktop_icons, cosi non cade su hicolor/Adwaita.

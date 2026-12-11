@@ -1,1 +1,0 @@
-Lumeju 0.9.10.21 - tooltip Windows durante drag: dice prima del rilascio cosa succedera (Sposta in / Apri con / Cestino / Annulla / Sposta qui), vicino al mouse.

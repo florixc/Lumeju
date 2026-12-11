@@ -1,1 +1,0 @@
-Lumeju 0.9.10.16 - pcmanfm: mouse da solo non ridisegna mai, clic evidenzia SOLO testo (nero su bianco traslucido), ombra per testo normale, etichette fino a 3 righe.

@@ -1,1 +1,0 @@
-Lumeju 0.9.10.3 - desktop: colore etichette adattivo allo sfondo (luminanza locale sotto l'etichetta: chiaro->testo nero, scuro->testo bianco). Prima era fisso bianco+ombra nera.

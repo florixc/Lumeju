@@ -1,1 +1,0 @@
-Lumeju 0.9.10.1 - fix: i symlink a .desktop creati da 'Aggiungi al desktop' del menu ora si leggono come lanciatori (nome/icona/Exec dal file vero, freccetta).

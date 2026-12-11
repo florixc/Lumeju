@@ -1,1 +1,0 @@
-Lumeju 0.9.10.27 - Cestino: doppio clic apre pcmanfm-qt su ~/.local/share/Trash/files (cartella vera), non trash:/// (che xdg-open non apre). Trascina su Cestino: gio/trash-cli/manuale freedesktop.

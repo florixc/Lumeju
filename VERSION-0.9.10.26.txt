@@ -1,1 +1,0 @@
-Lumeju 0.9.10.26 - fix Cestino: non dipende piu da solo gio (che su Debian core puo mancare). Prova gio, poi trash-cli, poi manuale spec freedesktop (Trash/files + .trashinfo). is_cestino allargato a trash:/// e link Trash.
