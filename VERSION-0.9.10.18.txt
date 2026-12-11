@@ -1,0 +1,1 @@
+Lumeju 0.9.10.18 - drag: SOLO rettangolo bianco, SOLO sulla griglia (scatta di cella in cella come il menu), fantasma commentato, redraw solo a cambio cella, throttle 33ms.
