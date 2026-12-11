@@ -76,7 +76,7 @@ pub enum Alignment {
     Right,
 }
 
-/// Modalita panel: task / icons / hybrid (default Hybrid). Hybrid = lanciatori + puntini.
+/// Modalita panel: task / icons / hybrid (default Hybrid).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PanelMode { Task, Icons, Hybrid }
@@ -191,6 +191,9 @@ pub struct PanelSettings {
     pub height: u32,
     pub alignment: Alignment,
     pub group_windows: GroupWindows,
+    /// Modalita panel: task / icons / hybrid. Se manca nel .conf, vale Hybrid.
+    #[serde(default)]
+    pub mode: PanelMode,
     /// Numero massimo di puntini per un pulsante raggruppato.
     pub max_dots: u32,
     /// Mostra il pulsante Mostra desktop all'estrema destra.
@@ -204,6 +207,7 @@ impl Default for PanelSettings {
             height: 40,
             alignment: Alignment::Center,
             group_windows: GroupWindows::Always,
+            mode: PanelMode::Hybrid,
             max_dots: 3,
             show_desktop: true,
             show_desktop_icon: "lumeju-show-desktop".into(),

@@ -5,6 +5,7 @@
 //! Clic su Mostra desktop: riduce tutte le finestre, un secondo clic le ripristina.
 
 mod bar;
+mod hybrid;
 mod icons;
 mod layout;
 mod menu;
@@ -16,6 +17,7 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use bar::{ClockText, TrayView, WindowView};
+use hybrid::HybridState;
 use chrono::Timelike;
 use egui::Pos2;
 use icons::IconLoader;
@@ -121,6 +123,7 @@ fn main() {
         .map_err(|e| eprintln!("lumeju-panel: niente wlr-foreign-toplevel-management: {e}"))
         .ok();
 
+    let panel_mode = cfg.panel.mode;
     let mut app = App {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
@@ -142,6 +145,7 @@ fn main() {
         configured: false,
         exit: false,
         windows: Vec::new(),
+        hybrid: HybridState::new(panel_mode),
         _toplevel_manager: toplevel_manager,
         seat: None,
         pointer: None,
@@ -238,6 +242,7 @@ struct App {
     configured: bool,
     exit: bool,
     windows: Vec<Window>,
+    hybrid: HybridState,
     _toplevel_manager: Option<ZwlrForeignToplevelManagerV1>,
     seat: Option<wl_seat::WlSeat>,
     pointer: Option<wl_pointer::WlPointer>,
@@ -265,6 +270,19 @@ struct App {
 
 impl App {
     /// Indici (in `self.windows`) delle finestre da mostrare.
+    fn sync_hybrid(&mut self) {
+        for a in self.hybrid.map.values_mut() { a.windows = 0; }
+        for w in &self.windows {
+            let exe = w.app_id.clone().to_lowercase();
+            let entry = self.hybrid.map.entry(exe.clone()).or_insert_with(|| {
+                let icon_name = w.app_id.clone();
+                let icon_file = std::path::PathBuf::from(&icon_name);
+                let mode = match self.hybrid.global_mode { lumeju_common::config::PanelMode::Task => hybrid::AppMode::Task, _ => hybrid::AppMode::Icon };
+                hybrid::AppCache { exe: exe.clone(), icon_name, icon_file, mode, windows: 0 }
+            });
+            entry.windows += 1;
+        }
+    }
     fn visible(&self) -> Vec<usize> {
         self.windows.iter().enumerate().filter(|(_, w)| w.ready).map(|(i, _)| i).collect()
     }

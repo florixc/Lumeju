@@ -1,4 +1,3 @@
-
 // Lumeju panel ibrido - in memoria, si resetta al riavvio
 use std::collections::HashMap;
 use std::path::PathBuf;
