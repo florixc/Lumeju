@@ -49,9 +49,33 @@ impl IconLoader {
             }
         }
         let size = size.min(u16::MAX as u32) as u16;
-        for theme in [self.theme.as_str(), "hicolor"] {
-            if let Some(p) = freedesktop_icons::lookup(name).with_size(size).with_theme(theme).with_cache().find() {
-                return Some(p);
+        // Stesso fix del desktop: Papirus diretto, prima di freedesktop_icons,
+        // altrimenti cade su hicolor/Adwaita e i lanciatori sul panel escono bruttarelli.
+        // Fallback nomi Start: start-here-lumeju -> start-here -> lumeju-start
+        let mut names: Vec<String> = vec![name.to_string()];
+        if name == "start-here-lumeju" { names.push("start-here".into()); names.push("lumeju-start".into()); }
+        if name == "lumeju-start" { names.push("start-here-lumeju".into()); names.push("start-here".into()); }
+        if name == "lumeju-show-desktop" { names.push("show-desktop".into()); names.push("user-desktop".into()); }
+        for n in &names {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let mut bases: Vec<PathBuf> = vec![PathBuf::from("/usr/share/icons"), PathBuf::from("/usr/local/share/icons")];
+            if let Some(h) = &home { bases.push(h.join(".local/share/icons")); bases.push(h.join(".icons")); }
+            for theme in [self.theme.as_str(), "Papirus", "Papirus-Dark", "Papirus-Light", "Lumeju-icons"] {
+                for base in &bases {
+                    for sub in ["places", "apps", "status", "devices", "mimetypes", "actions"] {
+                        for sz in [size.to_string(), "48".to_string(), "64".to_string(), "32".to_string(), "scalable".to_string()] {
+                            for ext in ["svg", "png"] {
+                                let p = base.join(theme).join(&sz).join(sub).join(format!("{n}.{ext}"));
+                                if p.is_file() { return Some(p); }
+                            }
+                        }
+                    }
+                }
+            }
+            for theme in [self.theme.as_str(), "Papirus", "Papirus-Dark", "Papirus-Light", "Lumeju-icons", "hicolor"] {
+                if let Some(p) = freedesktop_icons::lookup(n).with_size(size).with_theme(theme).with_cache().find() {
+                    return Some(p);
+                }
             }
         }
         None

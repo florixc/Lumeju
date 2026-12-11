@@ -174,7 +174,7 @@ pub struct LauncherSettings {
 
 impl Default for LauncherSettings {
     fn default() -> Self {
-        LauncherSettings { icon: "lumeju-start".into() }
+        LauncherSettings { icon: "start-here-lumeju".into() }
     }
 }
 
