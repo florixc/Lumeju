@@ -102,7 +102,7 @@ fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
-        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None };
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None };
         let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
