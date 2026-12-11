@@ -1,4 +1,4 @@
 # Programmi avviati con la sessione Lumeju
-lumeju-panel &
-# sfondo e icone del desktop, con un profilo tutto di lumeju (vedi pcmanfm-qt/)
-pcmanfm-qt --desktop --profile=lumeju &
+# Una sola riga: lumeju-start legge [startup] da lumeju-common.conf
+# e lancia panel + tray + lumeju-desktop (non piu' pcmanfm-qt --desktop).
+lumeju-start >>"$HOME/.cache/lumeju-start.log" 2>&1 &
