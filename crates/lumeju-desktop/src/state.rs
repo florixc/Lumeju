@@ -14,7 +14,7 @@ pub struct State {
     pub cfg: DesktopConfig, pub dir: PathBuf, pub items: Vec<Item>, pub cols: u32, pub rows: u32,
     pub width: f32, pub height: f32, pub pointer: Option<(f32, f32)>, pub hover: Option<usize>,
     pub pressed: Option<usize>, pub press_at: Option<Instant>, pub press_pos: Option<(f32, f32)>,
-    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub drag_pos: Option<(f32, f32)>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
+    pub dragging: Option<usize>, pub drag_cell: Option<(u32, u32)>, pub drag_pos: Option<(f32, f32)>, pub last_click: Option<(usize, Instant, (f32, f32))>, pub ctx: Option<(usize, f32, f32)>, pub props: Option<usize>, pub selected: Option<usize>,
 }
 
 fn display_lines(name: &str) -> Vec<String> {
@@ -102,7 +102,7 @@ fn shell_quote(s: &str) -> String { format!("'{}'", s.replace('\'', "'\\''")) }
 impl State {
     pub fn new(cfg: DesktopConfig) -> State {
         let dir = config::desktop_dir(&cfg.desktop.dir);
-        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None, drag_pos: None };
+        let mut st = State { cfg, dir, items: Vec::new(), cols: 1, rows: 1, width: 800.0, height: 600.0, pointer: None, hover: None, pressed: None, press_at: None, press_pos: None, dragging: None, drag_cell: None, ctx: None, props: None, selected: None, drag_pos: None, last_click: None };
         let _ = st.rescan(); st
     }
     pub fn tile(&self) -> f32 { self.cfg.desktop.tile.max(32) as f32 }
@@ -228,15 +228,23 @@ impl State {
         if let Some(i)=self.item_at_pos(x,y) {
             // Clic = seleziona: evidenziato SOLO il testo (nero su bianco traslucido, come pcmanfm).
             // L'icona non si tocca. E` l'unico redraw del clic.
-            if self.selected != Some(i) { self.selected = Some(i); return Outcome::Redraw; }
+            // IMPORTANTE: si mette SEMPRE pressed/press_pos, anche al primo clic (selezione).
+            // Prima tornava subito dopo la selezione senza mettere pressed: il drag partiva
+            // solo al secondo clic, e pressed restava sporco dopo il rilascio.
             let now=Instant::now();
-            let is_double=self.pressed==Some(i) && self.press_at.map(|t| now.duration_since(t).as_millis()<400).unwrap_or(false) && self.press_pos.map(|(px,py)| (px-x).abs()<6.0 && (py-y).abs()<6.0).unwrap_or(false);
+            let is_double=self.last_click.map(|(li,lt,(lx,ly))| li==i && now.duration_since(lt).as_millis()<400 && (lx-x).abs()<6.0 && (ly-y).abs()<6.0).unwrap_or(false);
+            self.selected = Some(i);
             self.pressed=Some(i); self.press_at=Some(now); self.press_pos=Some((x,y));
-            if is_double { self.pressed=None; self.open(i,false); return Outcome::Redraw; }
+            self.last_click=Some((i, now, (x,y)));
+            if is_double { self.pressed=None; self.press_pos=None; self.last_click=None; self.open(i,false); return Outcome::Redraw; }
+            return Outcome::Redraw;
         }
         Outcome::None
     }
     pub fn release(&mut self, _x: f32, _y: f32) -> Outcome {
+        // Il drag MUORE qui, sempre. Si pulisce tutto: dragging, pressed, press_pos, drag_pos, drag_cell.
+        // Se non pulisci pressed, il prossimo movimento del mouse (>5px) fa ripartire il drag da solo.
+        let mut moved = false;
         if let Some(d)=self.dragging.take() {
             if let Some((tx,ty))=self.drag_cell.take() {
                 let (sx,sy)=(self.items[d].x, self.items[d].y);
@@ -245,10 +253,11 @@ impl State {
                     self.items[d].x=tx; self.items[d].y=ty; self.save();
                 }
             }
-            self.drag_pos=None;
-            return Outcome::Redraw;
+            moved = true;
         }
-        self.pressed=None; Outcome::None
+        self.drag_cell=None; self.drag_pos=None; self.pressed=None; self.press_pos=None; self.press_at=None;
+        if moved { return Outcome::Redraw; }
+        Outcome::None
     }
     pub fn ctx_rect(&self, mx: f32, my: f32) -> (f32, f32, f32, f32) {
         let w=220.0f32; let h=4.0*28.0;

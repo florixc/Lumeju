@@ -1,0 +1,1 @@
+Lumeju 0.9.10.19 - fix drag che restava attaccato: release pulisce SEMPRE pressed/press_pos/dragging, press mette pressed anche al primo clic, doppio clic con last_click separato.
