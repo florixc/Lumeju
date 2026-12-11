@@ -18,6 +18,8 @@ use crate::config::LanguageSettings;
 const EMBEDDED: &[(&str, &str)] = &[
     ("it", include_str!("../lang/it.ftl")),
     ("en", include_str!("../lang/en.ftl")),
+    ("es", include_str!("../lang/es.ftl")),
+    ("fr", include_str!("../lang/fr.ftl")),
 ];
 
 pub struct Translator {
