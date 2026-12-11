@@ -456,7 +456,6 @@ impl App {
 
     fn reload_tray(&mut self) {
         let path = config::state_dir().join("tray-items.txt");
-        eprintln!("lumeju-panel DEBUG reload_tray: path={} mtime_stored={:?}", path.display(), self.tray_mtime);
         let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         if mtime == self.tray_mtime { return; }
         self.tray_mtime = mtime;
@@ -467,7 +466,6 @@ impl App {
                 if f.len() >= 3 { out.push(TrayView { id: f[0].to_string(), icon: f[1].to_string(), tooltip: f[2].to_string() }); }
             }
         }
-        eprintln!("lumeju-panel DEBUG reload_tray: letto {} voci: {:?}", out.len(), out.iter().map(|v| v.id.clone()).collect::<Vec<_>>());
         let changed = out.iter().map(|v| v.id.clone()).collect::<Vec<_>>() != self.tray.iter().map(|v| v.id.clone()).collect::<Vec<_>>();
         self.tray = out;
         if changed { self.redraw(); }
