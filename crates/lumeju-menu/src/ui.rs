@@ -170,6 +170,9 @@ pub fn draw(ui: &mut egui::Ui, st: &State, cfg: &MenuConfig, tr: &Translator, ic
         let cp = p.with_clip_rect(r.shrink(1.0));
         if st.query.is_empty() {
             cp.text(Pos2::new(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, tr.tr("menu-search-placeholder"), font, col(pal.disabled_text));
+            // la ricerca ha sempre il focus: il cursore resta visibile anche a campo vuoto
+            let cx = r.left() + 8.0;
+            cp.line_segment([Pos2::new(cx, r.top() + 8.0), Pos2::new(cx, r.bottom() - 8.0)], Stroke::new(1.0, col(pal.text)));
         } else {
             let tw = text_width(&p, &font, &st.query);
             let avail = r.width() - 24.0;
