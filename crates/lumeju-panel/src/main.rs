@@ -287,18 +287,31 @@ impl App {
         self.windows.iter().enumerate().filter(|(_, w)| w.ready).map(|(i, _)| i).collect()
     }
 
+    /// Quante voci disegnare: se Hybrid/Icons, 1 per app_id, non 1 per finestra.
+    fn grouped_count(&self) -> usize {
+        if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) { return self.visible().len(); }
+        let mut seen: Vec<String> = Vec::new();
+        for i in self.visible() { let k = self.windows[i].app_id.clone().to_lowercase(); if !seen.contains(&k) { seen.push(k); } }
+        seen.len()
+    }
     fn layout(&self) -> layout::Layout {
-        layout::compute_tray(&self.cfg, self.width as f32, self.height as f32, self.visible().len(), self.tray.len())
+        layout::compute_tray(&self.cfg, self.width as f32, self.height as f32, self.grouped_count(), self.tray.len())
     }
 
     pub(crate) fn redraw(&mut self) {
+        // DEBUG: scrive in /tmp/lumeju-panel-debug.log
+        {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumeju-panel-debug.log") {
+                let _ = writeln!(f, "mode={:?} visible={} grouped={} app_ids={:?}", self.cfg.panel.mode, self.visible().len(), self.grouped_count(), self.windows.iter().map(|w| format!("{}|{}", w.app_id, w.title)).collect::<Vec<_>>());
+            }
+        }
         if !self.configured {
             return;
         }
         let views: Vec<WindowView> = if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) {
             self.visible().into_iter().map(|i| { let w = &self.windows[i]; WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 } }).collect()
         } else {
-            // Ibrida/Icone: una voce per app_id, dots = n. finestre (max 3)
             let mut order: Vec<String> = Vec::new();
             let mut map: std::collections::HashMap<String, WindowView> = std::collections::HashMap::new();
             for i in self.visible() {
