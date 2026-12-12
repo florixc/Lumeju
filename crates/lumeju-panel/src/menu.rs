@@ -18,6 +18,11 @@ pub enum MenuAction {
     WindowMinimize(ZwlrForeignToplevelHandleV1),
     WindowClose(ZwlrForeignToplevelHandleV1),
     WindowNewWindow(String),
+    /// Attiva una finestra specifica (lista titoli).
+    WindowActivate(ZwlrForeignToplevelHandleV1),
+    /// Separa / Raggruppa per-app (chiave = app_id, minuscolo in HybridState).
+    HybridSeparate(String),
+    HybridGroup(String),
 }
 
 pub struct MenuItem {

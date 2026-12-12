@@ -366,9 +366,24 @@ impl App {
         self.visible().get(i).map(|&idx| &self.windows[idx])
     }
 
+    /// App_id distinti, in ordine di prima comparsa tra le finestre visibili.
+    /// L'indice qui e' l'indice del gruppo: Target::Window(i) -> grouped_app_ids()[i].
+    fn grouped_app_ids(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for &idx in &self.visible() {
+            let k = self.windows[idx].app_id.clone();
+            if !out.iter().any(|x| x.eq_ignore_ascii_case(&k)) { out.push(k); }
+        }
+        out
+    }
+    /// Indici (in self.windows) delle finestre visibili di un app_id.
+    fn windows_for_app(&self, app_id: &str) -> Vec<usize> {
+        self.visible().into_iter().filter(|&idx| self.windows[idx].app_id.eq_ignore_ascii_case(app_id)).collect()
+    }
+
     /// Clic sinistro. Su un pulsante: come in Windows, porta in primo piano,
     /// oppure riduce a icona se è già quella in primo piano.
-    fn left_click(&mut self) {
+    fn left_click(&mut self, qh: &QueueHandle<Self>, serial: u32) {
         let Some(target) = self.pointer_pos.and_then(|p| self.layout().hit(p)) else {
             return;
         };
@@ -376,7 +391,46 @@ impl App {
             // Con il menu aperto si può cliccare solo su Start (per chiuderlo).
             _ if self.menu_pid.is_some() && target != Target::Start => {}
             Target::Window(i) => {
-                let Some(w) = self.window_at(i) else { return };
+                // Gruppo: i e' l'indice del gruppo, non della finestra.
+                let groups = self.grouped_app_ids();
+                let Some(app_id) = groups.get(i).cloned() else { return };
+                let idxs = self.windows_for_app(&app_id);
+                // Se il gruppo ha 2+ finestre e NON e' separato, apri la lista titoli.
+                // Niente anteprime: solo titoli, uno sotto l'altro.
+                let is_separate = self.hybrid.is_separate(&app_id);
+                if idxs.len() >= 2 && !is_separate {
+                    // Se la lista e' gia' aperta per questa app, chiudila (toggle).
+                    if self.popup_for.as_deref() == Some(app_id.as_str()) {
+                        self.popup_for = None;
+                        self.menu = None;
+                        return;
+                    }
+                    self.popup_for = Some(app_id.clone());
+                    let mut items = Vec::new();
+                    for &wi in &idxs {
+                        let w = &self.windows[wi];
+                        // Titolo: se e' generico (es. "Visualizzatore immagini" uguale per tutte),
+                        // aggiungi un numero per distinguerle: "Titolo (2)".
+                        let label = w.title.clone();
+                        items.push(MenuItem { label, action: MenuAction::WindowActivate(w.handle.clone()) });
+                    }
+                    // open_menu vuole l'anchor del pulsante del gruppo.
+                    let lay = self.layout();
+                    let anchor = lay.apps.get(i).cloned().unwrap_or(lay.clock);
+                    self.open_menu(qh, anchor, items, serial);
+                    return;
+                }
+                self.popup_for = None;
+                // 1 finestra, oppure gruppo separato: comportamento attuale.
+                // Per il separato, i == indice finestra visibile solo se grouped==visible;
+                // per sicurezza prendi la prima finestra del gruppo se i non mappa,
+                // altrimenti la finestra visibile i-esima.
+                let w_opt = if is_separate {
+                    self.window_at(i)
+                } else {
+                    idxs.first().map(|&wi| &self.windows[wi])
+                };
+                let Some(w) = w_opt else { return };
                 let Some(seat) = &self.seat else { return };
                 if w.minimized {
                     w.handle.unset_minimized();
@@ -614,7 +668,13 @@ impl App {
         }
         items.push(MenuItem { label: self.tr.tr("panel-window-close"), action: MenuAction::WindowClose(handle) });
         let app_id = w.app_id.clone();
-        if Self::launch_exec_exists(&app_id) { items.push(MenuItem { label: self.tr.tr("panel-window-new-window"), action: MenuAction::WindowNewWindow(app_id) }); }
+        if Self::launch_exec_exists(&app_id) { items.push(MenuItem { label: self.tr.tr("panel-window-new-window"), action: MenuAction::WindowNewWindow(app_id.clone()) }); }
+        // Hybrid: Separa / Raggruppa per-app. La scelta resta fino al riavvio del desktop.
+        let (label, is_sep) = if self.hybrid.is_separate(&app_id) { ("Raggruppa in icona", true) } else { ("Separa in compiti", false) };
+        if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Hybrid) {
+            let act = if is_sep { MenuAction::HybridGroup(app_id.clone()) } else { MenuAction::HybridSeparate(app_id.clone()) };
+            items.push(MenuItem { label: label.to_string(), action: act });
+        }
         self.open_menu(qh, lay.apps[i], items, serial);
     }
 
@@ -734,7 +794,7 @@ impl App {
                     }
                 }
             }
-            PointerEventKind::Press { button, .. } if *button == BTN_LEFT => {
+            PointerEventKind::Press { button, serial, .. } if *button == BTN_LEFT => {
                 let Some(q) = &mut self.quick else { return };
                 let Some(idx) = q.hit(pos) else { return };
                 if !q.items[idx].available {
@@ -788,6 +848,21 @@ impl App {
             MenuAction::WindowMinimize(h) => h.set_minimized(),
             MenuAction::WindowClose(h) => h.close(),
             MenuAction::WindowNewWindow(app_id) => { let _ = Self::launch_new_window(&app_id); }
+            MenuAction::WindowActivate(h) => {
+                h.unset_minimized();
+                if let Some(seat) = &self.seat { h.activate(seat); }
+                self.popup_for = None;
+            }
+            MenuAction::HybridSeparate(app_id) => {
+                self.hybrid.separate(&app_id);
+                self.popup_for = None;
+                self.redraw();
+            }
+            MenuAction::HybridGroup(app_id) => {
+                self.hybrid.group(&app_id);
+                self.popup_for = None;
+                self.redraw();
+            }
         }
     }
 }
@@ -962,7 +1037,7 @@ impl PointerHandler for App {
                             }
                         }
                     }
-                    PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                    PointerEventKind::Press { button, serial, .. } if button == BTN_LEFT => {
                         let action = self
                             .menu
                             .as_ref()
@@ -992,9 +1067,9 @@ impl PointerHandler for App {
             match event.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => self.set_pointer(Some(pos)),
                 PointerEventKind::Leave { .. } => self.set_pointer(None),
-                PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                PointerEventKind::Press { button, serial, .. } if button == BTN_LEFT => {
                     self.pointer_pos = Some(pos);
-                    self.left_click();
+                    self.left_click(qh, serial);
                 }
                 PointerEventKind::Press { button, serial, .. } if button == BTN_RIGHT => {
                     self.pointer_pos = Some(pos);
