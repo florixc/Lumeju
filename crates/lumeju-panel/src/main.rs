@@ -302,39 +302,52 @@ impl App {
         self.hybrid.context_action(&exe)
     }
 
+    fn panel_entries(&self) -> Vec<(String, Vec<usize>, bool)> {
+        let mut out = Vec::new();
+        let mut order: Vec<String> = Vec::new();
+        let mut by_app: Vec<(String, Vec<usize>)> = Vec::new();
+        for &idx in &self.visible() {
+            let app = self.windows[idx].app_id.clone();
+            if let Some(pos) = order.iter().position(|x| x.eq_ignore_ascii_case(&app)) { by_app[pos].1.push(idx); } else { order.push(app.clone()); by_app.push((app, vec![idx])); }
+        }
+        for (app, idxs) in by_app {
+            let separate = match self.cfg.panel.mode { lumeju_common::config::PanelMode::Task => true, lumeju_common::config::PanelMode::Icons => false, _ => self.hybrid.is_separate(&app), };
+            if separate { for wi in idxs { out.push((app.clone(), vec![wi], false)); } } else { out.push((app.clone(), idxs, true)); }
+        }
+        out
+    }
     fn grouped_count(&self) -> usize {
-        if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) { return self.visible().len(); }
-        let mut seen: Vec<String> = Vec::new();
-        for i in self.visible() { let k = self.windows[i].app_id.clone().to_lowercase(); if !seen.contains(&k) { seen.push(k); } }
-        seen.len()
+        self.panel_entries().len()
     }
     fn layout(&self) -> layout::Layout {
         layout::compute_tray(&self.cfg, self.width as f32, self.height as f32, self.grouped_count(), self.tray.len())
     }
 
     pub(crate) fn redraw(&mut self) {
-        // DEBUG: scrive in /tmp/lumeju-panel-debug.log
-        {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumeju-panel-debug.log") {
-                let _ = writeln!(f, "mode={:?} visible={} grouped={} app_ids={:?}", self.cfg.panel.mode, self.visible().len(), self.grouped_count(), self.windows.iter().map(|w| format!("{}|{}", w.app_id, w.title)).collect::<Vec<_>>());
-            }
-        }
+        // DEBUG 42g (commentato, tenuto per futuro uso): // DEBUG: scrive in /tmp/lumeju-panel-debug.log
+// DEBUG 42g (commentato, tenuto per futuro uso):         {
+// DEBUG 42g (commentato, tenuto per futuro uso):             use std::io::Write;
+// DEBUG 42g (commentato, tenuto per futuro uso):             // DEBUG 42g (commentato, tenuto per futuro uso): if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/lumeju-panel-debug.log") {
+// DEBUG 42g (commentato, tenuto per futuro uso):                 let _ = writeln!(f, "mode={:?} visible={} grouped={} app_ids={:?}", self.cfg.panel.mode, self.visible().len(), self.grouped_count(), self.windows.iter().map(|w| format!("{}|{}", w.app_id, w.title)).collect::<Vec<_>>());
+// DEBUG 42g (commentato, tenuto per futuro uso):             }
+// DEBUG 42g (commentato, tenuto per futuro uso):         }
         if !self.configured {
             return;
         }
-        let views: Vec<WindowView> = if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) {
-            self.visible().into_iter().map(|i| { let w = &self.windows[i]; WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 } }).collect()
-        } else {
-            let mut order: Vec<String> = Vec::new();
-            let mut map: std::collections::HashMap<String, WindowView> = std::collections::HashMap::new();
-            for i in self.visible() {
-                let w = &self.windows[i];
-                let key = w.app_id.clone().to_lowercase();
-                if let Some(v) = map.get_mut(&key) { v.dots = (v.dots + 1).min(3); if w.active { v.active = true; } } else { order.push(key.clone()); map.insert(key, WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 }); }
+        let views: Vec<WindowView> = {
+            let mut v: Vec<WindowView> = Vec::new();
+            for (app_id, idxs, is_group) in self.panel_entries() {
+                if is_group {
+                    let mut active=false; let mut minimized=false; let mut title=String::new();
+                    for (k, &wi) in idxs.iter().enumerate() { let w=&self.windows[wi]; if k==0 { title=w.title.clone(); minimized=w.minimized; } if w.active { active=true; } }
+                    v.push(WindowView { title, app_id: app_id.clone(), active, minimized, dots: idxs.len().min(3) });
+                } else {
+                    for &wi in &idxs { let w=&self.windows[wi]; v.push(WindowView { title: w.title.clone(), app_id: w.app_id.clone(), active: w.active, minimized: w.minimized, dots: 1 }); }
+                }
             }
-            order.into_iter().filter_map(|k| map.remove(&k)).collect()
+            v
         };
+;
         let lay = self.layout();
         // Se l'elenco cambia, ricalcola cosa c'è sotto il mouse.
         self.hover = self.pointer_pos.and_then(|p| lay.hit(p));
@@ -392,12 +405,11 @@ impl App {
             _ if self.menu_pid.is_some() && target != Target::Start => {}
             Target::Window(i) => {
                 // Gruppo: i e' l'indice del gruppo, non della finestra.
-                let groups = self.grouped_app_ids();
-                let Some(app_id) = groups.get(i).cloned() else { return };
-                let idxs = self.windows_for_app(&app_id);
+                let entries = self.panel_entries();
+                let Some((app_id, idxs, is_group)) = entries.get(i).cloned() else { return };
                 // Se il gruppo ha 2+ finestre e NON e' separato, apri la lista titoli.
                 // Niente anteprime: solo titoli, uno sotto l'altro.
-                let is_separate = self.hybrid.is_separate(&app_id);
+                let is_separate = !is_group;
                 if idxs.len() >= 2 && !is_separate {
                     // Se la lista e' gia' aperta per questa app, chiudila (toggle).
                     if self.popup_for.as_deref() == Some(app_id.as_str()) {
@@ -658,7 +670,10 @@ impl App {
         let Some(Target::Window(i)) = target else {
             return;
         };
-        let Some(w) = self.window_at(i) else { return };
+        let entries_rc = self.panel_entries();
+                let Some((_, idxs_rc, _)) = entries_rc.get(i).cloned() else { return };
+                let Some(&wi_rc) = idxs_rc.first() else { return };
+                let Some(w) = self.windows.get(wi_rc) else { return };
         let handle = w.handle.clone();
         let mut items = Vec::new();
         if w.minimized {
