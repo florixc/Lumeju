@@ -1,4 +1,4 @@
-![Lumeju](site/img/lumeju-logo.png)
+![Lumeju](img/lumeju-logo.png)
 # Lumeju
 
 
