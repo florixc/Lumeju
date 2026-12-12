@@ -3,12 +3,31 @@
 Immagini usate per spiegare cosa fa Lumeju.
 Stessa idea di gevrek: ogni immagine = una cosa che fa il programma.
 
-## Immagini da mettere in site/img/
+## Desktop
 
-- `lumeju-desktop.png` — il desktop con sfondo `lumeju-wallpaper.jpg`
-- `lumeju-panel.png` — il panel ibrido, con puntini, Separate / Raggruppa
-- `lumeju-menu.png` — il menù
-- `lumeju-applications.png` — le 9 voci in `applications/`
+![Desktop](img/lumeju-desktop.png)
+
+Il desktop con sfondo `lumeju-wallpaper.jpg`.
+
+## Panel ibrido
+
+![Panel](img/lumeju-panel.png)
+
+Il panel ibrido, con puntini, Separate / Raggruppa.
+Icone sole per i launcher, raggruppato per i programmi aperti.
+
+## Menù
+
+![Menù](img/lumeju-menu.png)
+
+Il menù di Lumeju.
+
+## Applications
+
+![Applications](img/lumeju-applications.png)
+
+Le 9 voci in `applications/`:
+Home, Documenti, Scaricati, Immagini, Musica, Cestino, Logout, Riavvia, Spegni.
 
 ## Regole
 
