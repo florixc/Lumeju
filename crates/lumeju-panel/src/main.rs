@@ -6,6 +6,7 @@
 
 mod bar;
 mod hybrid;
+mod popup_titles;
 mod icons;
 mod layout;
 mod menu;
@@ -163,6 +164,7 @@ fn main() {
         pending_menu: None,
         tray: Vec::new(),
         tray_mtime: None,
+        popup_for: None,
     };
 
     let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("ciclo di eventi");
@@ -242,6 +244,7 @@ struct App {
     configured: bool,
     exit: bool,
     windows: Vec<Window>,
+    popup_for: Option<String>,
     hybrid: HybridState,
     _toplevel_manager: Option<ZwlrForeignToplevelManagerV1>,
     seat: Option<wl_seat::WlSeat>,
@@ -278,7 +281,7 @@ impl App {
                 let icon_name = w.app_id.clone();
                 let icon_file = std::path::PathBuf::from(&icon_name);
                 let mode = match self.hybrid.global_mode { lumeju_common::config::PanelMode::Task => hybrid::AppMode::Task, _ => hybrid::AppMode::Icon };
-                hybrid::AppCache { exe: exe.clone(), icon_name, icon_file, mode, windows: 0 }
+                hybrid::AppCache { exe: exe.clone(), icon_name, icon_file, mode, windows: 0 , titles: Vec::new(),}
             });
             entry.windows += 1;
         }
@@ -288,6 +291,17 @@ impl App {
     }
 
     /// Quante voci disegnare: se Hybrid/Icons, 1 per app_id, non 1 per finestra.
+
+    /// Titoli delle finestre di un app_id (per lista 2-3 finestre).
+    fn titles_for_app(&self, app_id: &str) -> Vec<String> {
+        self.windows.iter().filter(|w| w.app_id.eq_ignore_ascii_case(app_id)).map(|w| w.title.clone()).collect()
+    }
+    /// Azione tasto destro per app_id: (etichetta, azione)
+    fn context_action_for(&self, app_id: &str) -> (&'static str, &'static str) {
+        let exe = app_id.to_string();
+        self.hybrid.context_action(&exe)
+    }
+
     fn grouped_count(&self) -> usize {
         if matches!(self.cfg.panel.mode, lumeju_common::config::PanelMode::Task) { return self.visible().len(); }
         let mut seen: Vec<String> = Vec::new();
