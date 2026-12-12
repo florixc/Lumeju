@@ -29,6 +29,22 @@ Il menù di Lumeju.
 Le 9 voci in `applications/`:
 Home, Documenti, Scaricati, Immagini, Musica, Cestino, Logout, Riavvia, Spegni.
 
+## Calendar
+
+![Calendar](img/lumeju-calendar.png)
+
+Il calendario: vista mese con gli appuntamenti.
+
+![Calendar evento](img/lumeju-calendar-event.png)
+
+Il calendario: dettaglio di un evento / nuovo evento.
+
+## Regole
+
+- Screenshot veri dalla VM, non immagini generate
+- Nomi in inglese, con prefisso `lumeju-`
+- Una immagine per funzione, niente doppioni
+
 ## Regole
 
 - Screenshot veri dalla VM, non immagini generate
