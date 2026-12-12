@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Home
-Icon=user-home
-Exec=xdg-open ~
-Categories=Utility;
+Name[it]=Home
+Icon=folder-home
+Exec=sh -c 'xdg-open "$HOME"'
+Terminal=false
+Categories=Utility;FileManager;

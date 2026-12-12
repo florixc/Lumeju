@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Immagini
+Name=Pictures
+Name[it]=Immagini
 Icon=folder-pictures
-Exec=xdg-open ~/Immagini
-Categories=Utility;
+Exec=sh -c 'xdg-open "$(xdg-user-dir PICTURES)"'
+Terminal=false
+Categories=Utility;FileManager;

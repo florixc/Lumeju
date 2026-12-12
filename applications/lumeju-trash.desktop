@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Cestino
+Name=Trash
+Name[it]=Cestino
 Icon=user-trash
-Exec=xdg-open trash:///
-Categories=Utility;
+Exec=sh -c 'xdg-open trash:///'
+Terminal=false
+Categories=Utility;FileManager;

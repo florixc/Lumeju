@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Scaricati
+Name=Downloads
+Name[it]=Scaricati
 Icon=folder-download
-Exec=xdg-open ~/Scaricati
-Categories=Utility;
+Exec=sh -c 'xdg-open "$(xdg-user-dir DOWNLOAD)"'
+Terminal=false
+Categories=Utility;FileManager;

@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Documenti
+Name=Documents
+Name[it]=Documenti
 Icon=folder-documents
-Exec=xdg-open ~/Documenti
-Categories=Utility;
+Exec=sh -c 'xdg-open "$(xdg-user-dir DOCUMENTS)"'
+Terminal=false
+Categories=Utility;FileManager;

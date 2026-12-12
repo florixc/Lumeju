@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Musica
+Name=Music
+Name[it]=Musica
 Icon=folder-music
-Exec=xdg-open ~/Musica
-Categories=Utility;
+Exec=sh -c 'xdg-open "$(xdg-user-dir MUSIC)"'
+Terminal=false
+Categories=Utility;FileManager;

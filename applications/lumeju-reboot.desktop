@@ -1,12 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Lumeju Restart
-Name[it]=Lumeju Riavvio
-Comment=Restart the computer (with confirmation)
-Comment[it]=Riavvia il computer (con conferma)
-Exec=lumeju-confirm reboot
+Name=Reboot
+Name[it]=Riavvia
 Icon=system-reboot
+Exec=sh -c 'loginctl reboot'
 Terminal=false
-Categories=System;
-Keywords=restart;reboot;
-Keywords[it]=riavvia;riavvio;reboot;
+Categories=Utility;System;
