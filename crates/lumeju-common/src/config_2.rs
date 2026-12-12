@@ -118,7 +118,7 @@ pub struct LanguageSettings {
 
 impl Default for LanguageSettings {
     fn default() -> Self {
-        LanguageSettings { locale: "auto".into(), fallback: "it".into() }
+        LanguageSettings { locale: "auto".into(), fallback: "en".into() }
     }
 }
 
