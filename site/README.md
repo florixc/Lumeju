@@ -1,7 +1,6 @@
 # Lumeju — site
 
-Immagini usate per spiegare cosa fa Lumeju.
-Stessa idea di gevrek: ogni immagine = una cosa che fa il programma.
+
 
 ## Desktop
 
@@ -33,20 +32,14 @@ Home, Documenti, Scaricati, Immagini, Musica, Cestino, Logout, Riavvia, Spegni.
 
 ![Calendar](img/lumeju-calendar.png)
 
-Il calendario: vista mese con gli appuntamenti.
+Il calendario: vista anno con le feste nazionali.
 
 ![Calendar evento](img/lumeju-calendar-event.png)
 
-Il calendario: dettaglio di un evento / nuovo evento.
+Il calendario: vista mese.
 
 ## Regole
 
 - Screenshot veri dalla VM, non immagini generate
 - Nomi in inglese, con prefisso `lumeju-`
-- Una immagine per funzione, niente doppioni
 
-## Regole
-
-- Screenshot veri dalla VM, non immagini generate
-- Nomi in inglese, con prefisso `lumeju-`
-- Una immagine per funzione, niente doppioni
