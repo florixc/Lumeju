@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Documenti
+Icon=folder-documents
+Exec=xdg-open ~/Documenti
+Categories=Utility;

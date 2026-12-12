@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Scaricati
+Icon=folder-download
+Exec=xdg-open ~/Scaricati
+Categories=Utility;

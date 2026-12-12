@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lumeju Shut down
+Name[it]=Lumeju Spegnimento
+Comment=Shut down the computer (with confirmation)
+Comment[it]=Spegne il computer (con conferma)
+Exec=lumeju-confirm shutdown
+Icon=system-shutdown
+Terminal=false
+Categories=System;
+Keywords=shutdown;poweroff;
+Keywords[it]=spegni;spegnimento;arresta;
