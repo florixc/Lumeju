@@ -1,5 +1,5 @@
-# Lumeju — site
-
+![Lumeju](site/img/lumeju-logo.png)
+# Lumeju
 
 
 ## Desktop
