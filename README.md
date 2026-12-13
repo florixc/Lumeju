@@ -79,3 +79,7 @@ Si legge prima `lumeju-common.conf`, poi quello del programma. L'ultimo vince.
 
 Come Greenshot: Stamp -> tutto schermo, salva in `~/Immagini/` + copia in RAM per Ctrl+V. Senza sudo, senza permessi. In futuro lo fara lumeju-compositor.
 
+## Schermate
+
+Vedi le schermate in [site/](https://github.com/florixc/Lumeju/tree/main/site)
+
