@@ -1,89 +1,132 @@
+// lumeju-compositor - DRM: disegna ombra + bordino + titlebar su /dev/dri/card0
+// Usa DrmDeviceFd di Smithay (File da solo non implementa Device) + dumb-buffer software.
 mod config;
 mod decorations;
 
 use config::Config;
-use smithay::backend::renderer::{Color32F, Frame, Renderer};
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::winit::{self, WinitEvent};
-use smithay::utils::{Rectangle, Transform};
+use std::fs::{File, OpenOptions};
+use smithay::backend::drm::DrmDeviceFd;
+use smithay::reexports::drm::control::Device as DrmDeviceTrait;
+use smithay::reexports::drm::control::{ResourceHandles, connector, crtc};
+use smithay::reexports::drm::control::dumbbuffer::DumbBuffer;
+use smithay::reexports::drm::buffer::Buffer;
+
+fn hex_to_rgb(hex: &str) -> (u8,u8,u8) {
+    let h = hex.trim_start_matches('#');
+    let r = u8::from_str_radix(&h[0..2], 16).unwrap_or(128);
+    let g = u8::from_str_radix(&h[2..4], 16).unwrap_or(128);
+    let b = u8::from_str_radix(&h[4..6], 16).unwrap_or(128);
+    (r,g,b)
+}
 
 fn main() {
-    let path = std::env::args().nth(1)
-        .unwrap_or_else(|| "lumeju/lumeju-compositor.toml".to_string());
+    let args: Vec<String> = std::env::args().collect();
+    let path = args.iter().find(|a| a.ends_with(".toml"))
+        .cloned().unwrap_or_else(|| "lumeju/lumeju-compositor.toml".to_string());
     let cfg = Config::load(&path);
-    let titlebar_h = cfg.decorations.titlebar_height as i32;
-    let border = cfg.decorations.border_width as i32;
-    let steps = cfg.decorations.steps as i32; // 8
-    let shadow_opacity = cfg.decorations.shadow_opacity; // 0.3
+    let d = &cfg.decorations;
+    println!("lumeju DRM draw - border {}px {} titlebar {}px ombra {} gradini",
+        d.border_width, d.border_color, d.titlebar_height, d.steps);
 
-    println!("lumeju-compositor - ombra ad anelli {} gradini opacity={} offset=0", steps, shadow_opacity);
+    let file: File = match OpenOptions::new().read(true).write(true).open("/dev/dri/card0") {
+        Ok(f) => f,
+        Err(e) => { eprintln!("ERRORE apro /dev/dri/card0: {e}"); return; }
+    };
+    // Wrapper Smithay che implementa drm::control::Device
+    let owned: std::os::fd::OwnedFd = file.into();
+    let device = DrmDeviceFd::new(owned.into());
+    println!("Aperto /dev/dri/card0");
 
-    let cache = decorations::build_cache(&cfg.decorations);
-    println!("cache: {} spicchi, {} gradini", cache.corners[0].alphas.len(), cache.shadow_steps_alphas.len());
-
-    let (mut backend, mut input) = winit::init::<GlesRenderer>().expect("winit backend");
-    backend.window().set_title("Lumeju Compositor - Smithay");
-    println!("Finestra aperta - chiudila con la X");
-
-    let mut needs_redraw = true;
-    loop {
-        let mut should_quit = false;
-        input.dispatch_new_events(|event| match event {
-            WinitEvent::CloseRequested => should_quit = true,
-            WinitEvent::Resized { .. } => needs_redraw = true,
-            _ => {}
-        });
-        if should_quit { break; }
-        if !needs_redraw {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            continue;
-        }
-        needs_redraw = false;
-
-        let _ = backend.bind();
-        let size = backend.window_size();
-        let full = Rectangle::from_loc_and_size((0, 0), size);
-        let x = 20;
-        let y = 20;
-        let w = size.w - 40;
-        let h = size.h - 40;
-        let inner = Rectangle::from_loc_and_size((x, y), (w, h));
-        let titlebar_y = size.h - 20 - titlebar_h;
-        let titlebar = Rectangle::from_loc_and_size((x, titlebar_y), (w, titlebar_h));
-        let b_left = Rectangle::from_loc_and_size((x, y), (border, h));
-        let b_right = Rectangle::from_loc_and_size((x + w - border, y), (border, h));
-        let b_bottom = Rectangle::from_loc_and_size((x, y), (w, border));
-        let b_top = Rectangle::from_loc_and_size((x, y + h - border), (w, border));
-
-        let mut frame = match backend.renderer().render(size, Transform::Normal) {
-            Ok(f) => f,
-            Err(e) => { eprintln!("render: {e:?}"); break; }
+    let res: ResourceHandles = match device.resource_handles() {
+        Ok(r) => r,
+        Err(e) => { eprintln!("ERRORE risorse DRM: {e:?}"); return; }
+    };
+    let mut chosen: Option<(connector::Handle, crtc::Handle, smithay::reexports::drm::control::Mode)> = None;
+    for conn_handle in res.connectors() {
+        let info = match device.get_connector(*conn_handle, false) {
+            Ok(i) => i, Err(_) => continue,
         };
-        let _ = frame.clear(Color32F::new(0.85, 0.85, 0.88, 1.0), &[full]); // sfondo PROVA chiaro per vedere ombra
-
-        // --- Ombra ad anelli: ogni gradino = 4 strisce da 1px, non un rettangolo pieno ---
-        // Vicino alla finestra: alpha 0.3, lontano: quasi 0. Simmetrica, offset=0
-        for d in 1..=steps {
-            let alpha = shadow_opacity * (1.0 - ((d - 1) as f32 / steps as f32));
-            let c = Color32F::new(0.0, 0.0, 0.0, alpha);
-            // d=1 = anello attaccato alla finestra, d=8 = anello piu' esterno
-            let sx = x - d;
-            let sy = y - d;
-            let sw = w + d * 2;
-            let sh = h + d * 2;
-            let left = Rectangle::from_loc_and_size((sx, sy), (1, sh));
-            let right = Rectangle::from_loc_and_size((sx + sw - 1, sy), (1, sh));
-            let bottom = Rectangle::from_loc_and_size((sx, sy), (sw, 1));
-            let top = Rectangle::from_loc_and_size((sx, sy + sh - 1), (sw, 1));
-            let _ = frame.clear(c, &[left, right, bottom, top]);
-        }
-
-        let _ = frame.clear(Color32F::new(0.20, 0.20, 0.24, 1.0), &[inner]);
-        let _ = frame.clear(Color32F::new(0.50, 0.50, 0.50, 1.0), &[titlebar]);
-        let border_color = Color32F::new(0.50, 0.50, 0.50, cfg.decorations.border_opacity);
-        let _ = frame.clear(border_color, &[b_left, b_right, b_bottom, b_top]);
-        let _ = frame.finish();
-        let _ = backend.submit(Some(&[full]));
+        if info.state() != connector::State::Connected { continue; }
+        if info.modes().is_empty() { continue; }
+        let mode = info.modes()[0];
+        let enc = match info.encoders().first().and_then(|e| device.get_encoder(*e).ok()) {
+            Some(e) => e, None => continue,
+        };
+        let crtc_handle = match enc.crtc() { Some(c) => c, None => continue };
+        chosen = Some((*conn_handle, crtc_handle, mode));
+        println!("Connettore {:?} connesso, modo {}x{} @{}Hz", conn_handle, mode.size().0, mode.size().1, mode.vrefresh());
+        break;
     }
-    println!("Chiuso.");
+    let (conn, crtc_h, mode) = match chosen {
+        Some(v) => v,
+        None => { eprintln!("ERRORE: nessun monitor connesso trovato"); return; }
+    };
+    let (w, h) = (mode.size().0 as usize, mode.size().1 as usize);
+
+    let mut dumb: DumbBuffer = match device.create_dumb_buffer((w as u32, h as u32), smithay::reexports::drm::buffer::DrmFourcc::Xrgb8888, 32) {
+        Ok(b) => b,
+        Err(e) => { eprintln!("ERRORE creo dumb-buffer: {e:?}"); return; }
+    };
+    let pitch = dumb.pitch() as usize;
+    let mut map = match device.map_dumb_buffer(&mut dumb) {
+        Ok(m) => m,
+        Err(e) => { eprintln!("ERRORE mappo dumb-buffer: {e:?}"); return; }
+    };
+    let buf: &mut [u8] = map.as_mut();
+
+    for y in 0..h {
+        for x in 0..w {
+            let o = y * pitch + x * 4;
+            buf[o] = 0; buf[o+1] = 0; buf[o+2] = 0; buf[o+3] = 0;
+        }
+    }
+    let win_w = 800.min(w-40); let win_h = 500.min(h-40);
+    let wx = (w - win_w)/2; let wy = (h - win_h)/2;
+    let border = d.border_width as usize;
+    let title_h = d.titlebar_height as usize;
+    let steps = d.steps as usize;
+    let (br,bg,bb) = hex_to_rgb(&d.border_color);
+    let (tr,tg,tb) = hex_to_rgb("#2A2A2A");
+
+    let cache = decorations::build_cache(d);
+    for i in 0..steps {
+        let alpha = cache.shadow_steps_alphas.get(i).cloned().unwrap_or(0.0);
+        let v = (255.0 * alpha * d.shadow_opacity) as u8;
+        let pad = steps - i;
+        let x0 = wx.saturating_sub(pad); let y0 = wy.saturating_sub(pad);
+        let x1 = (wx+win_w+pad).min(w); let y1 = (wy+win_h+pad).min(h);
+        for x in x0..x1 {
+            for y in [y0, y1-1] {
+                if y < h { let o = y*pitch + x*4; buf[o]=v; buf[o+1]=v; buf[o+2]=v; }
+            }
+        }
+        for y in y0..y1 {
+            for x in [x0, x1-1] {
+                if x < w { let o = y*pitch + x*4; buf[o]=v; buf[o+1]=v; buf[o+2]=v; }
+            }
+        }
+    }
+    for y in wy..(wy+win_h).min(h) {
+        for x in wx..(wx+win_w).min(w) {
+            let o = y*pitch + x*4;
+            let is_border = x < wx+border || x >= wx+win_w-border || y < wy+border || y >= wy+win_h-border;
+            let is_title = y >= wy+border && y < wy+border+title_h;
+            if is_border { buf[o]=bb; buf[o+1]=bg; buf[o+2]=br; }
+            else if is_title { buf[o]=tb; buf[o+1]=tg; buf[o+2]=tr; }
+            else { buf[o]=200; buf[o+1]=200; buf[o+2]=200; }
+        }
+    }
+    drop(map);
+
+    let fb = match device.add_framebuffer(&dumb, 24, 32) {
+        Ok(f) => f,
+        Err(e) => { eprintln!("ERRORE creo framebuffer: {e:?}"); return; }
+    };
+    if let Err(e) = device.set_crtc(crtc_h, Some(fb), (0,0), &[conn], Some(mode)) {
+        eprintln!("ERRORE set_crtc: {e:?}"); return;
+    }
+    println!("DISEGNATO su DRM: finestra {}x{} a ({},{}) - vedi lo schermo in TTY", win_w, win_h, wx, wy);
+    println!("Resta 10 secondi, poi torno a Labwc con Ctrl+Alt+F1");
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    println!("Fatto.");
 }
