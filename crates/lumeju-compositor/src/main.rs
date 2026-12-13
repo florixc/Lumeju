@@ -182,17 +182,22 @@ fn main() {
         ("u", [0b00000,0b00000,0b10101,0b10101,0b10101,0b10101,0b01110]),
     ];
     let mut tx = menu_x + btn + 10;
-    let ty = wy + border + (title_h - 7)/2;
+    let ty = wy + border + (title_h - 14)/2; // 7px x scala 2 = 14px
     for (_, rows) in glyphs.iter() {
         for (ry, rowbits) in rows.iter().enumerate() {
             for cx in 0..5 {
                 if (rowbits >> (4-cx)) & 1 == 1 {
-                    let px = tx + cx; let py = ty + ry;
-                    if px < w && py < h { let o=py*pitch+px*4; buf[o]=230; buf[o+1]=230; buf[o+2]=230; }
+                    // ogni pixel -> quadrato 2x2, scala 2
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            let px = tx + cx*2 + dx; let py = ty + ry*2 + dy;
+                            if px < w && py < h { let o=py*pitch+px*4; buf[o]=230; buf[o+1]=230; buf[o+2]=230; }
+                        }
+                    }
                 }
             }
         }
-        tx += 7;
+        tx += 14; // 7px (5 + 2 spazio) x scala 2
     }
 
         drop(map);
