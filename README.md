@@ -75,10 +75,10 @@ Esclusi volutamente, non servono a Lumeju per partire:
 - `applications/` -> `~/.local/share/applications/` (locale) o `/usr/share/applications/` (sistema)
   - 9 .desktop universali, `Name` + `Name[it]`, `xdg-user-dir`
 - `wallpapers/lumeju-wallpaper.jpg` -> `~/.local/share/wallpapers/` (locale) o `/usr/share/wallpapers/` (sistema, KDE)
-- `esempi/lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti
+- `lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti
   - locale: `~/.config/lumeju/calendars/`, sistema: `/etc/lumeju/calendars/`
-- `esempi/lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menù, ecc.
-  - caricate a runtime da LANG, senza ricompilare, fallback en-US
+- `lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menù, ecc.
+  - caricate a runtime da LANG, senza ricompilare, fallback en
 - `site/img/` -> schermate per GitHub
 - `target/` -> binari già compilati, scarica e usa
 
