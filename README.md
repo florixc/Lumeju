@@ -1,39 +1,13 @@
 # Lumeju
 
-Desktop leggero, semplice, un processo per programma.
-Panel ibrido, menù, calendario, sfondi.
-
-## Schermate
-
-### Desktop
-![Desktop](site/img/lumeju-desktop.png)
-
-### Panel ibrido
-![Panel](site/img/lumeju-panel.png)
-
-### Menù
-![Menù](site/img/lumeju-menu.png)
-
-### Applications
-![Applications](site/img/lumeju-applications.png)
-
-### Calendar
-![Calendar](site/img/lumeju-calendar.png)
-![Calendar evento](site/img/lumeju-calendar-event.png)
-
 ## Installazione da Debian core
+Per gli altri: scarica tutto e usa. Non serve compilare, non serve Rust. Scarichi il repo, lanci gli script, e usi Lumeju.
 
-> Per gli altri: scarica tutto e usa.
-> Non serve compilare, non serve Rust.
-> Scarichi il repo, lanci gli script, e usi Lumeju.
->
-> Nota: i binari già compilati in `target/` sono per x86_64.
-> Non è garantita l'ultima versione compilata.
-> Per le altre architetture (non testate) bisogna compilare da sorgente con Rust.
+Nota: i binari gia compilati in target/ sono per x86_64. Non e garantita l'ultima versione compilata. Per le altre architetture (non testate) bisogna compilare da sorgente con Rust.
 
-Da Debian minima (netinst core) a Lumeju funzionante, con i binari già compilati inclusi in `target/`.
+Da Debian minima (netinst core) a Lumeju funzionante, con i binari gia compilati inclusi in target/.
 
-```bash
+```sh
 git clone https://github.com/florixc/Lumeju.git
 cd Lumeju
 ./installazionedadebiancore.sh
@@ -42,11 +16,18 @@ cd Lumeju
 
 ### Comandi apt
 
-```bash
+```sh
 sudo apt update
 
 # 1. Base Wayland
 sudo apt install -y labwc wayland xwayland foot
+
+# Locali: senza questi, LANG=it_IT.UTF-8 non esiste e tutto torna in inglese
+sudo apt-get install -y locales
+sudo sed -i 's/^# *it_IT.UTF-8 UTF-8/it_IT.UTF-8 UTF-8/' /etc/locale.gen
+sudo sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+sudo locale-gen it_IT.UTF-8 en_US.UTF-8
+sudo update-locale LANG=it_IT.UTF-8 LANGUAGE=it_IT:it LC_ALL=it_IT.UTF-8 || true
 
 # 2. Per Lumeju - panel, menu, sfondi, screenshot
 sudo apt install -y grim wl-clipboard xdg-utils xdg-user-dirs polkitd
@@ -59,41 +40,42 @@ sudo apt install -y pipewire wireplumber brightnessctl
 ```
 
 Esclusi volutamente, non servono a Lumeju per partire:
+
 - `fuzzel` - launcher opzionale
-- `PCManFM-Qt` - file manager opzionale, i .desktop usano `xdg-open`
+- `PCManFM-Qt` - file manager opzionale, i .desktop usano xdg-open
 
-## Poi Lumeju
+### Poi Lumeju
 
-```bash
+```sh
 ./installalocale.sh   # solo utente lumeju
 # oppure
 ./installasistema.sh  # tutti gli utenti
 ```
 
 ## Struttura
-applications/ -> ~/.local/share/applications/ (locale) o /usr/share/applications/ (sistema)
-10 .desktop universali, Name + Name[it], xdg-user-dir
-wallpapers/lumeju-wallpaper.jpg -> ~/.local/share/wallpapers/ (locale) o /usr/share/wallpapers/ (sistema)
-session/lumeju-session.sh -> /usr/bin/lumeju-session.sh, session/lumeju-session.desktop -> /usr/share/xsessions/
-site/img/ -> schermate per GitHub
-target/ -> binari gia compilati, scarica e usa
+
+- `applications/` -> `~/.local/share/applications/` (locale) o `/usr/share/applications/` (sistema)
+- 10 `.desktop` universali, Name + Name[it], xdg-user-dir
+- `wallpapers/lumeju-wallpaper.jpg` -> `~/.local/share/wallpapers/` (locale) o `/usr/share/wallpapers/` (sistema)
+- `session/lumeju-session.sh` -> `/usr/bin/lumeju-session.sh`, `session/lumeju-session.desktop` -> `/usr/share/xsessions/`
+- `site/img/` -> schermate per GitHub
+- `target/` -> binari gia compilati, scarica e usa
 
 ### lumeju/ - configurazione a cascata
+
 Si legge prima `lumeju-common.conf`, poi quello del programma. L'ultimo vince.
 
-lumeju/lumeju-common.conf -> letto per primo da tutti i programmi, modificabile solo da lumeju-settings (futuro), non a mano, [language] locale auto fallback en, [startup]
-lumeju/lumeju-panel.conf -> pannello
-lumeju/lumeju-menu.conf -> menu
-lumeju/lumeju-desktop.conf -> desktop / icone / sfondo
-lumeju/lumeju-calendar.conf -> calendario
-lumeju/lumeju-confirm.conf -> finestra di conferma Spegni / Riavvia / Esci
-lumeju/lumeju-tray.conf -> tray
-lumeju/lang/it-IT.conf / en-US.conf -> scritte UI panel, menu, ecc.
-caricate a runtime da LANG, senza ricompilare, fallback en
-lumeju/calendars/it-IT.conf / en-US.conf -> lingua + paese uniti
-locale: ~/.config/lumeju/calendars/, sistema: /etc/lumeju/calendars/
+- `lumeju/lumeju-common.conf` -> letto per primo da tutti i programmi, modificabile solo da lumeju-settings (futuro), non a mano, [language] locale auto fallback en, [startup]
+- `lumeju/lumeju-panel.conf` -> pannello
+- `lumeju/lumeju-menu.conf` -> menu
+- `lumeju/lumeju-desktop.conf` -> desktop / icone / sfondo
+- `lumeju/lumeju-calendar.conf` -> calendario
+- `lumeju/lumeju-confirm.conf` -> finestra di conferma Spegni / Riavvia / Esci
+- `lumeju/lumeju-tray.conf` -> tray
+- `lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menu, ecc. caricate a runtime da LANG, senza ricompilare, fallback en
+- `lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti, locale: `~/.config/lumeju/calendars/`, sistema: `/etc/lumeju/calendars/`
 
 ## Screenshot
 
-Come Greenshot: `Stamp` -> tutto schermo, salva in `~/Immagini/` + copia in RAM per `Ctrl+V`.
-Senza sudo, senza permessi. In futuro lo farà `lumeju-compositor`.
+Come Greenshot: Stamp -> tutto schermo, salva in `~/Immagini/` + copia in RAM per Ctrl+V. Senza sudo, senza permessi. In futuro lo fara lumeju-compositor.
+
