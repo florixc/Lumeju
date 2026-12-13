@@ -1,16 +1,24 @@
-// lumeju-compositor - Passo Wayland 2 (fix): + SeatHandler + BufferHandler richiesti da xdg/shm
+// lumeju-compositor - Passo Wayland 2 (fix8): ListeningSocket grezzo + accept manuale
+// La ListeningSocketSource di Smithay non passa il DisplayHandle, quindi faccio accept io.
 mod config;
 mod decorations;
 
 use config::Config;
-use smithay::reexports::wayland_server::Display;
-use smithay::wayland::socket::ListeningSocketSource;
+use smithay::reexports::wayland_server::{Display, ListeningSocket};
 use smithay::reexports::calloop::EventLoop;
 use smithay::wayland::compositor::{CompositorState, CompositorHandler, CompositorClientState};
 use smithay::wayland::shell::xdg::{XdgShellState, XdgShellHandler, ToplevelSurface, PopupSurface, PositionerState};
 use smithay::wayland::shm::{ShmState, ShmHandler};
+use smithay::reexports::wayland_server::protocol::wl_shm::Format;
+use smithay::output::{Output, Mode, PhysicalProperties, Subpixel};
+use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::selection::data_device::{ClientDndGrabHandler, DataDeviceState, DataDeviceHandler, ServerDndGrabHandler};
+use smithay::delegate_data_device;
+use smithay::delegate_output;
 use smithay::wayland::buffer::BufferHandler;
 use smithay::input::{SeatHandler, SeatState, Seat};
+use smithay::input::keyboard::XkbConfig;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
 use smithay::delegate_compositor;
 use smithay::delegate_xdg_shell;
@@ -28,43 +36,37 @@ struct State {
     xdg_shell: XdgShellState,
     shm: ShmState,
     seat_state: SeatState<Self>,
+    output_manager: OutputManagerState,
+    data_device_state: DataDeviceState,
 }
 
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState { &mut self.compositor }
     fn client_compositor_state<'a>(&self, _client: &'a Client) -> &'a CompositorClientState {
-        // State vive per tutta la durata del Display, quindi piu' a lungo di qualsiasi Client.
-        // Il trait vuole un riferimento con lifetime del Client: allunghiamo in sicurezza.
         unsafe { &*( &self.compositor_client_state as *const CompositorClientState ) }
     }
     fn commit(&mut self, _surface: &WlSurface) {
         println!("COMMIT superficie - il client ha disegnato un frame!");
     }
 }
-
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState { &mut self.xdg_shell }
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         println!("TOPLEVEL nuovo!");
         let _ = surface.send_configure();
     }
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {
-        println!("POPUP nuovo");
-    }
+    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) { println!("POPUP nuovo"); }
     fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
     fn move_request(&mut self, _surface: ToplevelSurface, _seat: WlSeat, _serial: Serial) {}
     fn resize_request(&mut self, _surface: ToplevelSurface, _seat: WlSeat, _serial: Serial, _edges: ResizeEdge) {}
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 }
-
 impl ShmHandler for State {
     fn shm_state(&self) -> &ShmState { &self.shm }
 }
-
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
 }
-
 impl SeatHandler for State {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;
@@ -74,7 +76,18 @@ impl SeatHandler for State {
     fn cursor_image(&mut self, _seat: &Seat<Self>, _image: smithay::input::pointer::CursorImageStatus) {}
 }
 
+impl OutputHandler for State {}
+impl ClientDndGrabHandler for State {}
+impl ServerDndGrabHandler for State {}
+impl SelectionHandler for State {
+    type SelectionUserData = ();
+}
+impl DataDeviceHandler for State {
+    fn data_device_state(&self) -> &DataDeviceState { &self.data_device_state }
+}
 delegate_compositor!(State);
+delegate_output!(State);
+delegate_data_device!(State);
 delegate_xdg_shell!(State);
 delegate_shm!(State);
 delegate_seat!(State);
@@ -87,45 +100,67 @@ fn main() {
     println!("lumeju-compositor - Wayland passo 2: wl_compositor + xdg_shell + wl_shm");
 
     let mut display: Display<State> = match Display::new() {
-        Ok(d) => d,
-        Err(e) => { eprintln!("ERRORE creo Display: {e:?}"); return; }
+        Ok(d) => d, Err(e) => { eprintln!("ERRORE creo Display: {e:?}"); return; }
     };
-    let dh = display.handle();
+    let mut dh = display.handle();
     let mut seat_state = SeatState::new();
-    let _seat = seat_state.new_seat("lumeju-seat");
-    let state = State {
+    let mut seat = seat_state.new_wl_seat(&dh, "lumeju-seat");
+    // Senza capabilities foot scarta il seat come "too old"
+    let _pointer = seat.add_pointer();
+    let _keyboard = seat.add_keyboard(XkbConfig { layout: "it", ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
+    // wl_output: senza questo foot aspetta e non crea mai il Toplevel
+    let output = Output::new("Lumeju-1".to_string(), PhysicalProperties { size: (300, 200).into(), subpixel: Subpixel::Unknown, make: "Lumeju".to_string(), model: "Lumeju-1".to_string() });
+    output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), None, None, None);
+    let _output_global = output.create_global::<State>(&dh);
+    let mut state = State {
         compositor: CompositorState::new::<State>(&dh),
         compositor_client_state: CompositorClientState::default(),
         xdg_shell: XdgShellState::new::<State>(&dh),
-        shm: ShmState::new::<State>(&dh, vec![]),
+        shm: ShmState::new::<State>(&dh, vec![Format::Argb8888, Format::Xrgb8888]),
         seat_state,
+        output_manager: OutputManagerState::new(),
+        data_device_state: DataDeviceState::new::<State>(&dh),
     };
 
-    let socket = match ListeningSocketSource::new_auto() {
-        Ok(s) => s, Err(e) => { eprintln!("ERRORE socket: {e:?}"); return; }
+    // ListeningSocket grezzo: lo accetto io nel loop, con il DisplayHandle vero di main
+    let listening = match ListeningSocket::bind_auto("wayland", 0..10) {
+        Ok(s) => s, Err(e) => { eprintln!("ERRORE bind socket: {e:?}"); return; }
     };
-    let socket_name = socket.socket_name().to_string_lossy().to_string();
+    let socket_name = listening.socket_name().expect("socket senza nome").to_string_lossy().to_string();
     println!("WAYLAND_DISPLAY={}", socket_name);
     println!("Provalo da un altro TTY:");
     println!("  WAYLAND_DISPLAY={} XDG_RUNTIME_DIR=/run/user/$(id -u) foot", socket_name);
-    println!("Resto in ascolto 30 secondi.");
+    println!("Resto in ascolto finche non mi fermi (Ctrl+C).");
 
     let mut event_loop: EventLoop<'static, State> = match EventLoop::try_new() {
         Ok(l) => l, Err(e) => { eprintln!("ERRORE event loop: {e:?}"); return; }
     };
-    let handle = event_loop.handle();
-    if let Err(e) = handle.insert_source(socket, move |_stream, _, _state| {
-        println!("CLIENT collegato!");
-    }) {
-        eprintln!("ERRORE inserisco socket: {e:?}"); return;
-    }
-    let mut state = state;
-    let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_secs(30) {
-        let _ = event_loop.dispatch(Some(std::time::Duration::from_millis(100)), &mut state);
+    loop {
+        let _ = event_loop.dispatch(Some(std::time::Duration::from_millis(50)), &mut state);
+        // Accetta i client in arrivo, se ce ne sono
+        match listening.accept() {
+            Ok(Some(stream)) => {
+                println!("CLIENT collegato! creo il Client Wayland...");
+                match dh.insert_client(stream, std::sync::Arc::new(())) {
+                    Ok(_c) => println!("Client Wayland creato, ora mando i protocolli"),
+                    Err(e) => eprintln!("ERRORE creo Client Wayland: {e:?}"),
+                }
+            }
+            Ok(None) => {},
+            Err(e) => {
+                // WouldBlock = nessun client in attesa, normale
+                use std::io::ErrorKind::*;
+                if e.kind() != WouldBlock { eprintln!("ERRORE accept: {e:?}"); }
+            }
+        }
         if let Err(e) = display.dispatch_clients(&mut state) {
             eprintln!("ERRORE dispatch: {e:?}");
         }
+        // Senza flush i globali (wl_compositor, xdg_shell, wl_output) restano in coda
+        // e foot non li vede mai: dice "no compositor" e chiude con Broken pipe
+        if let Err(e) = display.flush_clients() {
+            eprintln!("ERRORE flush: {e:?}");
+        }
     }
-    println!("Passo Wayland 2 finito.");
+    println!("Passo Wayland 2 fermato.");
 }
