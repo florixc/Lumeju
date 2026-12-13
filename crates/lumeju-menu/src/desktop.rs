@@ -238,11 +238,16 @@ fn split_exec(s: &str) -> Vec<String> {
     let mut cur = String::new();
     let mut have = false;
     let mut in_q = false;
+    let mut in_s = false;
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
         match c {
-            '"' => {
+            '"' if !in_s => {
                 in_q = !in_q;
+                have = true;
+            }
+            '\'' if !in_q => {
+                in_s = !in_s;
                 have = true;
             }
             '\\' if in_q => match it.peek() {
@@ -252,7 +257,7 @@ fn split_exec(s: &str) -> Vec<String> {
                 }
                 _ => cur.push('\\'),
             },
-            c if c.is_whitespace() && !in_q => {
+            c if c.is_whitespace() && !in_q && !in_s => {
                 if have {
                     args.push(std::mem::take(&mut cur));
                     have = false;
