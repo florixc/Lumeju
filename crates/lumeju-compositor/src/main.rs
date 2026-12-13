@@ -116,7 +116,43 @@ fn main() {
             else { buf[o]=200; buf[o+1]=200; buf[o+2]=200; }
         }
     }
-    drop(map);
+    // --- Bottoni titlebar: 3 quadrati 22px a destra, come da TOML ---
+    let btn = d.titlebar_button_size as usize; // 22
+    let btn_y = wy + border + (title_h - btn)/2;
+    for (i, kind) in ["min", "max", "close"].iter().enumerate() {
+        let bx = wx + win_w - border - (3 - i) * (btn + 4);
+        // sfondo bottone grigio scuro, bordo 1px
+        for y in btn_y..(btn_y+btn).min(h) {
+            for x in bx..(bx+btn).min(w) {
+                let o = y*pitch + x*4;
+                let edge = x==bx || x==bx+btn-1 || y==btn_y || y==btn_y+btn-1;
+                if edge { buf[o]=180; buf[o+1]=180; buf[o+2]=180; }
+                else { buf[o]=70; buf[o+1]=70; buf[o+2]=70; }
+            }
+        }
+        // simbolo: min = riga, max = quadrato, close = X (coordinate isize, cosi' possono essere negative)
+        let cx = bx as isize + (btn as isize)/2;
+        let cy = btn_y as isize + (btn as isize)/2;
+        let (cr, cg, cb) = if *kind=="close" { (90u8, 200u8, 255u8) } else { (220u8, 220u8, 220u8) };
+        let put = |buf: &mut [u8], px: isize, py: isize| {
+            if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
+                let o = (py as usize)*pitch + (px as usize)*4;
+                buf[o]=cb; buf[o+1]=cg; buf[o+2]=cr;
+            }
+        };
+        for k in -4isize..=4isize {
+            match *kind {
+                "min" => put(buf, cx+k, cy),
+                "max" => {
+                    put(buf, cx+k, cy-4); put(buf, cx+k, cy+4);
+                    put(buf, cx-4, cy+k); put(buf, cx+4, cy+k);
+                }
+                _ => { put(buf, cx+k, cy+k); put(buf, cx+k, cy-k); }
+            }
+        }
+    }
+
+        drop(map);
 
     let fb = match device.add_framebuffer(&dumb, 24, 32) {
         Ok(f) => f,
