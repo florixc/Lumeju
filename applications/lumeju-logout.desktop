@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Logout
-Name[it]=Disconnetti
+Name[it]=Esci
 Icon=system-log-out
-Exec=sh -c 'loginctl terminate-session "$XDG_SESSION_ID"'
+Exec=lumeju-confirm logout
 Terminal=false
 Categories=Utility;System;

@@ -3,6 +3,6 @@ Type=Application
 Name=Shutdown
 Name[it]=Spegni
 Icon=system-shutdown
-Exec=sh -c 'loginctl poweroff'
+Exec=lumeju-confirm shutdown
 Terminal=false
 Categories=Utility;System;
