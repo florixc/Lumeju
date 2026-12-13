@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::holidays::{parse_month_day, Kind, Rule, RuleDef};
 
 /// Italia incorporata: è lo stesso file di esempio che l'installatore copia in ~/.config.
-const BUILTIN_IT: &str = include_str!("../../../esempi/lumeju/calendars/it.conf");
+const BUILTIN_IT: &str = include_str!("../../../lumeju/calendars/it-IT.conf");
 
 fn default_kind() -> String {
     "national".into()
