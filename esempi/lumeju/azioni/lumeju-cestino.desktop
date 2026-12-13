@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Cestino
-Icon=user-trash
-Exec=xdg-open trash:///
-Categories=Utility;

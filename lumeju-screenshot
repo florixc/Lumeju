@@ -1,0 +1,19 @@
+#!/bin/sh
+# Lumeju screenshot: schermo intero -> file + appunti (Ctrl+V)
+# grim su wlroots/labwc, spectacle su KDE. Nessun sudo, nessun permesso.
+set -e
+DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Immagini")"
+mkdir -p "$DIR"
+FILE="$DIR/lumeju-$(date +%Y%m%d-%H%M%S).png"
+if command -v grim >/dev/null 2>&1; then
+  grim "$FILE"
+elif command -v spectacle >/dev/null 2>&1; then
+  spectacle -b -n -o "$FILE"
+else
+  echo "Serve grim oppure spectacle" >&2; exit 1
+fi
+# Copia in RAM per Ctrl+V, se wl-copy c'e'
+if command -v wl-copy >/dev/null 2>&1; then
+  wl-copy < "$FILE"
+fi
+echo "$FILE"

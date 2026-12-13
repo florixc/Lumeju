@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Name[it]=Schermata
+Comment=Take a screenshot
+Comment[it]=Cattura schermata
+Exec=lumeju-screenshot
+Icon=camera-photo
+Terminal=false
+Categories=Utility;

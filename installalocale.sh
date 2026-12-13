@@ -1,32 +1,16 @@
 #!/bin/sh
-# Lumeju - installazione locale (~/bin)
-# Uso: sh ./installalocale.sh
-# Prima cancella TUTTE le copie, locali e globali, poi installa solo in ~/bin.
+# Installazione locale Lumeju - sovrascrive sempre
 set -e
 cd "$(dirname "$0")"
-DEST="$HOME/bin"
-BINS="lumeju-panel lumeju-confirm lumeju-menu lumeju-calendar lumeju-tray lumeju-start lumeju-desktop lumeju-session"
-echo "pulizia: cancello tutte le copie vecchie (locale + sistema)"
-for b in $BINS; do
-    [ -e "$HOME/bin/$b" ] && rm -f "$HOME/bin/$b" && echo "rimosso: $HOME/bin/$b"
-    if [ -e "/usr/local/bin/$b" ]; then
-        echo "rimuovo: /usr/local/bin/$b"
-        sudo rm -f "/usr/local/bin/$b" || echo "non sono riuscito a rimuovere /usr/local/bin/$b (serve sudo)"
-    fi
-done
-mkdir -p "$DEST"
-for b in lumeju-panel lumeju-confirm lumeju-menu lumeju-calendar lumeju-tray lumeju-start lumeju-desktop; do
-    src="target/release/$b"
-    if [ -x "$src" ]; then cp "$src" "$DEST/$b"; chmod +x "$DEST/$b"; echo "installato: $DEST/$b";
-    else echo "salto $b: non trovato in target/release (fai prima cargo build --release)"; fi
-done
-if [ -f "lumeju-session" ]; then cp "lumeju-session" "$DEST/lumeju-session"; chmod +x "$DEST/lumeju-session"; echo "installato: $DEST/lumeju-session"; fi
-mkdir -p "$HOME/.config/lumeju"
-if [ -d "esempi/lumeju" ]; then
-    for f in lumeju-common.conf lumeju-panel.conf; do
-        [ -f "esempi/lumeju/$f" ] && cp "esempi/lumeju/$f" "$HOME/.config/lumeju/$f" && echo "installato: $HOME/.config/lumeju/$f"
-    done
-fi
-echo "--- verifica ---"
-for b in lumeju-panel lumeju-tray lumeju-desktop; do [ -x "target/release/$b" ] && md5sum "target/release/$b" "$DEST/$b" || true; done
-echo "installazione locale finita. Usa sempre: sh ./installalocale.sh"
+mkdir -p ~/.local/share/applications ~/.local/share/wallpapers ~/.local/bin ~/.config/lumeju
+cp -f applications/*.desktop ~/.local/share/applications/
+cp -f wallpapers/lumeju-wallpaper.jpg ~/.local/share/wallpapers/
+cp -f lumeju/*.conf ~/.config/lumeju/ 2>/dev/null || true
+mkdir -p ~/.config/lumeju/lang ~/.config/lumeju/calendars
+cp -f lumeju/lang/*.conf ~/.config/lumeju/lang/
+cp -f lumeju/calendars/*.conf ~/.config/lumeju/calendars/
+cp -f lumeju-screenshot ~/.local/bin/ 2>/dev/null || true
+chmod +x ~/.local/bin/lumeju-screenshot 2>/dev/null || true
+# Pulisci vecchi .desktop italiani duplicati
+rm -f ~/.local/share/applications/*ocumenti.desktop ~/.local/share/applications/*caricati.desktop ~/.local/share/applications/*usica.desktop ~/.local/share/applications/*mmagini.desktop ~/.local/share/applications/*estino.desktop 2>/dev/null || true
+echo "Installazione locale fatta."

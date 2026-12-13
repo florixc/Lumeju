@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Immagini
-Icon=folder-pictures
-Exec=xdg-open ~/Immagini
-Categories=Utility;
