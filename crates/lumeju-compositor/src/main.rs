@@ -92,7 +92,51 @@ delegate_xdg_shell!(State);
 delegate_shm!(State);
 delegate_seat!(State);
 
+
+fn libc_getuid() -> u32 {
+    // uid da /proc/self/loginuid, senza crate extra
+    std::fs::read_to_string("/proc/self/loginuid").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1000)
+}
+
+fn prende_lock(path: &str) -> Result<std::fs::File, String> {
+    use std::io::Write;
+    // Provo a creare il lock: se non esiste, sono il primo e lo prendo
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut f) => {
+            let _ = writeln!(f, "{}", std::process::id());
+            println!("Lumeju single-instance: lock preso, sono il primo (PID {})", std::process::id());
+            Ok(f)
+        }
+        Err(_) => {
+            // Lock esiste: leggo il pid dentro
+            if let Ok(pid_txt) = std::fs::read_to_string(path) {
+                if let Ok(pid) = pid_txt.trim().parse::<u32>() {
+                    // Il pid e ancora vivo?
+                    let vivo = std::path::Path::new(&format!("/proc/{}/cmdline", pid)).exists();
+                    if vivo {
+                        return Err(format!("Lumeju gia in esecuzione (PID {}), non ne parto un secondo. Chiudi prima quello.", pid));
+                    }
+                    // Pid morto = crash prima: pulisco il lock vecchio e riprovo
+                    println!("Lumeju single-instance: trovo lock vecchio di PID {} morto, lo pulisco e riparto.", pid);
+                    let _ = std::fs::remove_file(path);
+                    return prende_lock(path);
+                }
+            }
+            Err("Lumeju gia in esecuzione, non ne parto un secondo.".to_string())
+        }
+    }
+}
+
 fn main() {
+    // Single-instance per utente: un solo Lumeju per volta
+    // Lock in $XDG_RUNTIME_DIR, cosi ogni utente ha il suo e non si pestano i piedi
+    // Se il processo muore, il pid dentro e morto e il prossimo avvio pulisce il lock da solo
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", unsafe { libc_getuid() }));
+    let lock_path = format!("{}/lumeju-compositor.lock", runtime);
+    let _lock = match prende_lock(&lock_path) {
+        Ok(f) => f,
+        Err(msg) => { eprintln!("{}", msg); return; }
+    };
     let args: Vec<String> = std::env::args().collect();
     let path = args.iter().find(|a| a.ends_with(".toml"))
         .cloned().unwrap_or_else(|| "lumeju/lumeju-compositor.toml".to_string());
