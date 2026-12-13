@@ -152,6 +152,49 @@ fn main() {
         }
     }
 
+    
+    // --- Titolo "Lumeju" + bottone menu a sinistra, disegnati per ultimi ---
+    // Bottone menu: quadrato 22px a sinistra, con 3 righe (hamburger)
+    let menu_x = wx + border + 4;
+    let menu_y = wy + border + (title_h - btn)/2;
+    for y in menu_y..(menu_y+btn).min(h) {
+        for x in menu_x..(menu_x+btn).min(w) {
+            let o = y*pitch + x*4;
+            let edge = x==menu_x || x==menu_x+btn-1 || y==menu_y || y==menu_y+btn-1;
+            if edge { buf[o]=180; buf[o+1]=180; buf[o+2]=180; } else { buf[o]=70; buf[o+1]=70; buf[o+2]=70; }
+        }
+    }
+    for row in [0isize, 4, 8] {
+        for k in -6isize..=6isize {
+            let px = menu_x as isize + 11 + k; let py = menu_y as isize + 11 + row - 4;
+            if px>=0 && py>=0 && (px as usize)<w && (py as usize)<h {
+                let o=(py as usize)*pitch+(px as usize)*4; buf[o]=220; buf[o+1]=220; buf[o+2]=220;
+            }
+        }
+    }
+    // Titolo "Lumeju": lettere 5x7, pixel bianchi, a sinistra dopo il bottone menu
+    let glyphs: [(&str, [u8;7]); 6] = [
+        ("L", [0b10000,0b10000,0b10000,0b10000,0b10000,0b10000,0b11111]),
+        ("u", [0b00000,0b00000,0b10101,0b10101,0b10101,0b10101,0b01110]),
+        ("m", [0b00000,0b00000,0b11010,0b10101,0b10101,0b10101,0b10101]),
+        ("e", [0b00000,0b00000,0b01110,0b10001,0b11111,0b10000,0b01110]),
+        ("j", [0b00100,0b00000,0b00100,0b00100,0b00100,0b10100,0b01000]),
+        ("u", [0b00000,0b00000,0b10101,0b10101,0b10101,0b10101,0b01110]),
+    ];
+    let mut tx = menu_x + btn + 10;
+    let ty = wy + border + (title_h - 7)/2;
+    for (_, rows) in glyphs.iter() {
+        for (ry, rowbits) in rows.iter().enumerate() {
+            for cx in 0..5 {
+                if (rowbits >> (4-cx)) & 1 == 1 {
+                    let px = tx + cx; let py = ty + ry;
+                    if px < w && py < h { let o=py*pitch+px*4; buf[o]=230; buf[o+1]=230; buf[o+2]=230; }
+                }
+            }
+        }
+        tx += 7;
+    }
+
         drop(map);
 
     let fb = match device.add_framebuffer(&dumb, 24, 32) {
