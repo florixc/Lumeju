@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Lumeju
+Comment=Sessione Lumeju (labwc)
+Exec=/usr/bin/lumeju-session.sh
+Type=Application
+DesktopNames=Lumeju
