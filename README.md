@@ -71,28 +71,27 @@ Esclusi volutamente, non servono a Lumeju per partire:
 ```
 
 ## Struttura
+applications/ -> ~/.local/share/applications/ (locale) o /usr/share/applications/ (sistema)
+10 .desktop universali, Name + Name[it], xdg-user-dir
+wallpapers/lumeju-wallpaper.jpg -> ~/.local/share/wallpapers/ (locale) o /usr/share/wallpapers/ (sistema)
+session/lumeju-session.sh -> /usr/bin/lumeju-session.sh, session/lumeju-session.desktop -> /usr/share/xsessions/
+site/img/ -> schermate per GitHub
+target/ -> binari gia compilati, scarica e usa
 
-- `applications/` -> `~/.local/share/applications/` (locale) o `/usr/share/applications/` (sistema)
-  - 9 .desktop universali, `Name` + `Name[it]`, `xdg-user-dir`
-- `wallpapers/lumeju-wallpaper.jpg` -> `~/.local/share/wallpapers/` (locale) o `/usr/share/wallpapers/` (sistema, KDE)
-- `lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti
-  - locale: `~/.config/lumeju/calendars/`, sistema: `/etc/lumeju/calendars/`
-- `lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menù, ecc.
-  - caricate a runtime da LANG, senza ricompilare, fallback en
-- `site/img/` -> schermate per GitHub
-- `target/` -> binari già compilati, scarica e usa
+### lumeju/ - configurazione a cascata
+Si legge prima `lumeju-common.conf`, poi quello del programma. L'ultimo vince.
 
-### Solo per altre architetture (non testate) - bisogna compilare
-
-Se non sei su x86_64, i binari in `target/` potrebbero non funzionare.
-In quel caso bisogna compilare:
-
-```bash
-sudo apt install -y build-essential pkg-config libwayland-dev libxkbcommon-dev
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"
-cargo build --release
-```
+lumeju/lumeju-common.conf -> letto per primo da tutti i programmi, modificabile solo da lumeju-settings (futuro), non a mano, [language] locale auto fallback en, [startup]
+lumeju/lumeju-panel.conf -> pannello
+lumeju/lumeju-menu.conf -> menu
+lumeju/lumeju-desktop.conf -> desktop / icone / sfondo
+lumeju/lumeju-calendar.conf -> calendario
+lumeju/lumeju-confirm.conf -> finestra di conferma Spegni / Riavvia / Esci
+lumeju/lumeju-tray.conf -> tray
+lumeju/lang/it-IT.conf / en-US.conf -> scritte UI panel, menu, ecc.
+caricate a runtime da LANG, senza ricompilare, fallback en
+lumeju/calendars/it-IT.conf / en-US.conf -> lingua + paese uniti
+locale: ~/.config/lumeju/calendars/, sistema: /etc/lumeju/calendars/
 
 ## Screenshot
 
