@@ -9,6 +9,8 @@ use smithay::reexports::calloop::EventLoop;
 use smithay::wayland::compositor::{CompositorState, CompositorHandler, CompositorClientState};
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::wayland::shell::xdg::{XdgShellState, XdgShellHandler, ToplevelSurface, PopupSurface, PositionerState};
+use smithay::wayland::shell::xdg::decoration::{XdgDecorationState, XdgDecorationHandler};
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::wayland::shm::{ShmState, ShmHandler};
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::output::{Output, Mode, PhysicalProperties, Subpixel};
@@ -25,6 +27,7 @@ use smithay::delegate_compositor;
 use smithay::delegate_xdg_shell;
 use smithay::delegate_shm;
 use smithay::delegate_seat;
+use smithay::delegate_xdg_decoration;
 use smithay::utils::Serial;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -39,7 +42,8 @@ use smithay::desktop::WindowSurfaceType;
 use smithay::desktop::{Space, Window, LayerSurface};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::{ImportAll, ImportMem};
-use smithay::backend::renderer::element::{render_elements, solid::{SolidColorBuffer, SolidColorRenderElement}};
+use smithay::backend::renderer::element::{render_elements, memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement}};
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Kind;
 use smithay::output::Output as SmithayOutput;
 use smithay::utils::{Logical, Point, Rectangle, Size, Transform, Scale};
@@ -53,7 +57,7 @@ use smithay::desktop::space::SpaceElement;
 render_elements! {
     pub LumejuRenderElement<R> where R: ImportAll + ImportMem;
     Window = WaylandSurfaceRenderElement<R>,
-    Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
 }
 
 // Decorazione Lumeju: barra titolo 28px sopra la finestra, X di 28px a destra.
@@ -64,12 +68,29 @@ const TITLEBAR_H: i32 = 28;
 const CLOSE_BTN_W: i32 = 28;
 const TITLEBAR_COLOR: [f32; 4] = [0.16, 0.16, 0.20, 1.0];
 
+// Finestra arrotolata (riduci): contenuto nascosto, resta solo la barra
+#[derive(Clone)]
+struct ShadedWindow {
+    window: Window,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+}
+
+// Finestra ingrandita + geometria da ripristinare
+#[derive(Clone)]
+struct MaximizedWindow {
+    window: Window,
+    loc: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+}
+
 struct State {
     space: Space<Window>,
     seat: Seat<Self>,
     compositor: CompositorState,
     compositor_client_state: CompositorClientState,
     xdg_shell: XdgShellState,
+    decoration: XdgDecorationState,
     shm: ShmState,
     seat_state: SeatState<Self>,
     output_manager: OutputManagerState,
@@ -77,9 +98,15 @@ struct State {
     output: Output,
     backend: Option<WinitGraphicsBackend<GlesRenderer>>,
     damage: Option<OutputDamageTracker>,
-    // Buffer della barra titolo: uno solo, lo ridimensiono a ogni render.
-    // Stesso Id a ogni frame, cosi' il damage tracker non ridisegna la barra sempre.
-    titlebar: SolidColorBuffer,
+    // Barra titolo disegnata in pixel: la ridisegno solo quando cambia la larghezza.
+    titlebar: MemoryRenderBuffer,
+    titlebar_width: i32,
+    // Font per il titolo, None se nessun font di sistema trovato
+    font: Option<fontdue::Font>,
+    // Finestre arrotolate con riduci: solo barra visibile
+    shaded: Vec<ShadedWindow>,
+    // Finestra ingrandita, con la geometria da ripristinare
+    maximized: Option<MaximizedWindow>,
 }
 
 impl CompositorHandler for State {
@@ -121,6 +148,29 @@ impl XdgShellHandler for State {
     fn resize_request(&mut self, _surface: ToplevelSurface, _seat: WlSeat, _serial: Serial, _edges: ResizeEdge) {}
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
 }
+
+// Decorazioni lato server: Lumeju disegna la barra, foot toglie la sua.
+// Qualunque cosa chieda il client, la risposta e' sempre ServerSide.
+impl XdgDecorationHandler for State {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        toplevel.send_configure();
+    }
+    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        toplevel.send_configure();
+    }
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        toplevel.send_configure();
+    }
+}
 impl ShmHandler for State {
     fn shm_state(&self) -> &ShmState { &self.shm }
 }
@@ -151,6 +201,7 @@ delegate_data_device!(State);
 delegate_xdg_shell!(State);
 delegate_shm!(State);
 delegate_seat!(State);
+delegate_xdg_decoration!(State);
 
 
 fn libc_getuid() -> u32 {
@@ -220,24 +271,82 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
             if event.state() == ButtonState::Pressed {
                 if let Some(pointer) = state.seat.get_pointer() {
                     let loc = pointer.current_location();
-                    // X della decorazione Lumeju: 28px a destra della barra titolo.
-                    // Se il click e' li', chiudo la finestra e non mando niente a foot.
-                    let mut chiusa = false;
+                    // Bottoni della barra Lumeju: riduci | ingrandisci | chiudi.
+                    // Valgono anche per le finestre arrotolate (solo barra visibile).
+                    let mut barre: Vec<(Window, Point<i32, Logical>, i32, bool)> = Vec::new();
                     for w in state.space.elements().cloned().collect::<Vec<_>>() {
                         let wloc = state.space.element_location(&w).unwrap_or((100, 100).into());
-                        let bw = w.bbox().size.w.max(100);
-                        let btn = Rectangle::new(
-                            Point::from((wloc.x + bw - CLOSE_BTN_W, wloc.y - TITLEBAR_H)),
-                            Size::from((CLOSE_BTN_W, TITLEBAR_H)),
-                        );
-                        if btn.contains(loc.to_i32_round()) {
+                        barre.push((w.clone(), wloc, w.bbox().size.w.max(100), false));
+                    }
+                    for sh in state.shaded.clone() {
+                        barre.push((sh.window, sh.loc, sh.size.w.max(100), true));
+                    }
+                    let mut gestito = false;
+                    for (w, wloc, bw, arrotolata) in barre {
+                        let base_y = wloc.y - TITLEBAR_H;
+                        let chiudi = Rectangle::new(Point::from((wloc.x + bw - 28, base_y)), Size::from((28, TITLEBAR_H)));
+                        let ingrandisci = Rectangle::new(Point::from((wloc.x + bw - 56, base_y)), Size::from((28, TITLEBAR_H)));
+                        let riduci = Rectangle::new(Point::from((wloc.x + bw - 84, base_y)), Size::from((28, TITLEBAR_H)));
+                        let p = loc.to_i32_round();
+                        if chiudi.contains(p) {
                             if let Some(t) = w.toplevel() { let _ = t.send_close(); }
-                            state.space.unmap_elem(&w);
-                            chiusa = true;
+                            if arrotolata { state.shaded.retain(|x| x.window != w); } else { state.space.unmap_elem(&w); }
+                            if let Some(m) = &state.maximized { if m.window == w { state.maximized = None; } }
+                            gestito = true;
+                            break;
+                        } else if riduci.contains(p) {
+                            if arrotolata {
+                                // Riapri: rimetti in mappa con la geometria salvata
+                                if let Some(sh) = state.shaded.iter().find(|x| x.window == w).cloned() {
+                                    state.shaded.retain(|x| x.window != w);
+                                    configura(state, &w, sh.loc, sh.size);
+                                }
+                            } else {
+                                // Arrotola: nascondi il contenuto, resta solo la barra
+                                let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
+                                let size0 = w.bbox().size;
+                                state.space.unmap_elem(&w);
+                                state.shaded.push(ShadedWindow { window: w.clone(), loc: loc0, size: size0 });
+                                if let Some(m) = &state.maximized { if m.window == w { state.maximized = None; } }
+                            }
+                            gestito = true;
+                            break;
+                        } else if ingrandisci.contains(p) {
+                            // Se era arrotolata, prima la riapro
+                            if arrotolata {
+                                if let Some(sh) = state.shaded.iter().find(|x| x.window == w).cloned() {
+                                    state.shaded.retain(|x| x.window != w);
+                                    configura(state, &w, sh.loc, sh.size);
+                                }
+                            }
+                            // Toggle ingrandisci / ripristina
+                            if let Some(m) = state.maximized.clone() {
+                                if m.window == w {
+                                    configura(state, &w, m.loc, m.size);
+                                    state.maximized = None;
+                                } else {
+                                    // Un'altra era ingrandita: prima la ripristino
+                                    configura(state, &m.window, m.loc, m.size);
+                                    let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
+                                    let size0 = w.bbox().size;
+                                    state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
+                                    let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
+                                    configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                                }
+                            } else {
+                                let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
+                                let size0 = w.bbox().size;
+                                state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
+                                let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
+                                configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                            }
+                            gestito = true;
                             break;
                         }
                     }
-                    if chiusa { return; }
+                    // Il riduci cambia solo lo stato interno: foot non manda niente di
+                    // nuovo, quindi senza un render esplicito a schermo non cambia nulla.
+                    if gestito { render(state); return; }
                     match superficie_sotto(state, loc) {
                         Some((surface, _)) => {
                             if let Some(kb) = state.seat.get_keyboard() {
@@ -258,6 +367,129 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
     }
 }
 
+// Font di sistema per il titolo della barra
+fn carica_font() -> Option<fontdue::Font> {
+    for path in [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    ] {
+        if let Ok(data) = std::fs::read(path) {
+            if let Ok(f) = fontdue::Font::from_bytes(&data[..], fontdue::FontSettings::default()) {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+// Colori in byte BGRA (Argb8888 in memoria e' B,G,R,A)
+const BAR_BG: [u8; 4] = [51, 41, 41, 255];
+const BAR_FG: [u8; 4] = [255, 255, 255, 255];
+
+fn pixel(pixels: &mut [u8], w: i32, h: i32, x: i32, y: i32, c: [u8; 4]) {
+    if x < 0 || y < 0 || x >= w || y >= h { return; }
+    let i = ((y * w + x) * 4) as usize;
+    pixels[i..i + 4].copy_from_slice(&c);
+}
+
+fn rect(pixels: &mut [u8], w: i32, h: i32, x: i32, y: i32, rw: i32, rh: i32, c: [u8; 4]) {
+    for dy in 0..rh { for dx in 0..rw { pixel(pixels, w, h, x + dx, y + dy, c); } }
+}
+
+// Linea spessa 2px (Bresenham), per la X del chiudi
+fn linea(pixels: &mut [u8], w: i32, h: i32, x0: i32, y0: i32, x1: i32, y1: i32, c: [u8; 4]) {
+    let (mut x, mut y) = (x0, y0);
+    let dx = (x1 - x0).abs();
+    let dy = -(y1 - y0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx + dy;
+    loop {
+        rect(pixels, w, h, x, y, 2, 2, c);
+        if x == x1 && y == y1 { break; }
+        let e2 = 2 * err;
+        if e2 >= dy { err += dy; x += sx; }
+        if e2 <= dx { err += dx; y += sy; }
+    }
+}
+
+// Disegna tutta la barra: sfondo, menu a righe, titolo, icone riduci/ingrandisci/chiudi
+fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>) {
+    for y in 0..h { for x in 0..w { pixel(pixels, w, h, x, y, BAR_BG); } }
+    // Menu a sinistra: tre righe
+    rect(pixels, w, h, 8, 9, 12, 2, BAR_FG);
+    rect(pixels, w, h, 8, 13, 12, 2, BAR_FG);
+    rect(pixels, w, h, 8, 17, 12, 2, BAR_FG);
+    // Titolo Lumeju
+    if let Some(font) = font {
+        let mut pen_x = 32.0f32;
+        for ch in "Lumeju".chars() {
+            let (m, bmp) = font.rasterize(ch, 15.0);
+            let top = (h - m.height as i32) / 2;
+            for gy in 0..m.height {
+                for gx in 0..m.width {
+                    let a = bmp[gy * m.width + gx] as u32;
+                    if a == 0 { continue; }
+                    let x = pen_x as i32 + m.xmin + gx as i32;
+                    let y = top + gy as i32;
+                    if x < 0 || y < 0 || x >= w || y >= h { continue; }
+                    let i = ((y * w + x) * 4) as usize;
+                    for k in 0..3 {
+                        pixels[i + k] = ((BAR_FG[k] as u32 * a + pixels[i + k] as u32 * (255 - a)) / 255) as u8;
+                    }
+                }
+            }
+            pen_x += m.advance_width;
+        }
+    }
+    // Bottoni a destra: riduci, ingrandisci, chiudi (zone da 28px)
+    let min_x = w - 84;
+    let max_x = w - 56;
+    let chiudi_x = w - 28;
+    // Riduci: una riga in basso
+    rect(pixels, w, h, min_x + 8, 19, 12, 2, BAR_FG);
+    // Ingrandisci: quadrato vuoto
+    rect(pixels, w, h, max_x + 8, 8, 12, 2, BAR_FG);
+    rect(pixels, w, h, max_x + 8, 18, 12, 2, BAR_FG);
+    rect(pixels, w, h, max_x + 8, 8, 2, 12, BAR_FG);
+    rect(pixels, w, h, max_x + 18, 8, 2, 12, BAR_FG);
+    // Chiudi: X
+    linea(pixels, w, h, chiudi_x + 8, 8, chiudi_x + 20, 20, BAR_FG);
+    linea(pixels, w, h, chiudi_x + 20, 8, chiudi_x + 8, 20, BAR_FG);
+}
+
+// Sposta la finestra e chiede a foot di ridisegnarsi a quella misura
+fn configura(state: &mut State, w: &Window, loc: Point<i32, Logical>, size: Size<i32, Logical>) {
+    state.space.map_element(w.clone(), loc, false);
+    if let Some(t) = w.toplevel() {
+        t.with_pending_state(|s| { s.size = Some(size); });
+        let _ = t.send_configure();
+    }
+}
+
+// Disegna la barra Lumeju per una finestra: ridisegna il buffer solo se cambia larghezza
+fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32) -> LumejuRenderElement<GlesRenderer> {
+    if *titlebar_width != bw {
+        *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, TITLEBAR_H), 1, Transform::Normal, None);
+        {
+            let font = font.clone();
+            let mut ctx = titlebar.render();
+            ctx.draw(|pixels| {
+                disegna_barra(pixels, bw, TITLEBAR_H, font.as_ref());
+                Result::<_, ()>::Ok(vec![Rectangle::from_size((bw, TITLEBAR_H).into())])
+            }).ok();
+            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((bw, TITLEBAR_H).into())]));
+        }
+        *titlebar_width = bw;
+    }
+    let bar_loc = Point::from((loc.x as f64, (loc.y - TITLEBAR_H) as f64));
+    let bar_el = MemoryRenderBufferRenderElement::from_buffer(
+        renderer, bar_loc, titlebar, None, None, None, Kind::Unspecified,
+    ).expect("barra titolo: upload in GPU fallito");
+    LumejuRenderElement::Memory(bar_el)
+}
+
 fn render(state: &mut State) {
     // 0.4.4: bind() torna solo (), poi renderer()
     let Some(backend) = state.backend.as_mut() else { return };
@@ -272,21 +504,22 @@ fn render(state: &mut State) {
     // Render diretto dall'albero: ogni Window -> suo toplevel surface + sottosuperfici.
     // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
     let mut elements: Vec<LumejuRenderElement<GlesRenderer>> = Vec::new();
-    for w in state.space.elements() {
+    let finestre: Vec<Window> = state.space.elements().cloned().collect();
+    for w in &finestre {
         if let Some(t) = w.toplevel() {
             let surf = t.wl_surface().clone();
             let loc_l = state.space.element_location(w).unwrap_or((100, 100).into());
             let loc_p = Point::from((loc_l.x, loc_l.y));
             let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
             elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
-            // Barra titolo Lumeju sopra la finestra, larga quanto la finestra
             let bw = w.bbox().size.w.max(100);
-            state.titlebar.update((bw, TITLEBAR_H), TITLEBAR_COLOR);
-            let bar_loc = Point::from((loc_l.x, loc_l.y - TITLEBAR_H));
-            elements.push(LumejuRenderElement::Solid(SolidColorRenderElement::from_buffer(
-                &state.titlebar, bar_loc, 1.0, 1.0, Kind::Unspecified,
-            )));
+            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw));
         }
+    }
+    // Barre delle finestre arrotolate: solo barra, senza contenuto
+    let arrotolate = state.shaded.clone();
+    for sh in &arrotolate {
+        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100)));
     }
     let Some(damage) = state.damage.as_mut() else { return };
     match damage.render_output(renderer, age, &elements, [0.1, 0.1, 0.15, 1.0]) {
@@ -298,7 +531,7 @@ fn render(state: &mut State) {
     // e non ridisegna mai il prompt, nemmeno quando riceve i tasti.
     let output = state.output.clone();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    for w in state.space.elements() {
+    for w in &finestre {
         w.send_frame(&output, now, Some(std::time::Duration::from_millis(16)), |_, _| Some(output.clone()));
     }
 }
@@ -341,6 +574,7 @@ fn main() {
         compositor: CompositorState::new::<State>(&dh),
         compositor_client_state: CompositorClientState::default(),
         xdg_shell: XdgShellState::new::<State>(&dh),
+        decoration: XdgDecorationState::new::<State>(&dh),
         shm: ShmState::new::<State>(&dh, vec![Format::Argb8888, Format::Xrgb8888]),
         seat_state,
         output_manager: OutputManagerState::new(),
@@ -348,7 +582,11 @@ fn main() {
         output: output.clone(),
         backend: None,
         damage: None,
-        titlebar: SolidColorBuffer::new((800, TITLEBAR_H), TITLEBAR_COLOR),
+        titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, TITLEBAR_H), 1, Transform::Normal, None),
+        titlebar_width: 0,
+        font: carica_font(),
+        shaded: Vec::new(),
+        maximized: None,
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));
