@@ -38,14 +38,31 @@ use smithay::utils::SERIAL_COUNTER;
 use smithay::desktop::WindowSurfaceType;
 use smithay::desktop::{Space, Window, LayerSurface};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
+use smithay::backend::renderer::{ImportAll, ImportMem};
+use smithay::backend::renderer::element::{render_elements, solid::{SolidColorBuffer, SolidColorRenderElement}};
 use smithay::backend::renderer::element::Kind;
 use smithay::output::Output as SmithayOutput;
-use smithay::utils::{Logical, Point, Rectangle, Transform, Scale};
+use smithay::utils::{Logical, Point, Rectangle, Size, Transform, Scale};
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::{CursorImageStatus, PointerHandle, MotionEvent, ButtonEvent};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::wayland::compositor::{with_states, with_surface_tree_downward, TraversalAction};
 use smithay::desktop::space::SpaceElement;
+
+// Elementi renderizzabili: superficie Wayland + barra titolo a tinta piena
+render_elements! {
+    pub LumejuRenderElement<R> where R: ImportAll + ImportMem;
+    Window = WaylandSurfaceRenderElement<R>,
+    Solid = SolidColorRenderElement,
+}
+
+// Decorazione Lumeju: barra titolo 28px sopra la finestra, X di 28px a destra.
+// Per ora solo la barra colorata, senza testo: foot disegna ancora la sua barra
+// (CSD), quindi se ne vedranno due. Al prossimo passo implementiamo il protocollo
+// decorazioni cosi' foot toglie la sua.
+const TITLEBAR_H: i32 = 28;
+const CLOSE_BTN_W: i32 = 28;
+const TITLEBAR_COLOR: [f32; 4] = [0.16, 0.16, 0.20, 1.0];
 
 struct State {
     space: Space<Window>,
@@ -60,6 +77,9 @@ struct State {
     output: Output,
     backend: Option<WinitGraphicsBackend<GlesRenderer>>,
     damage: Option<OutputDamageTracker>,
+    // Buffer della barra titolo: uno solo, lo ridimensiono a ogni render.
+    // Stesso Id a ogni frame, cosi' il damage tracker non ridisegna la barra sempre.
+    titlebar: SolidColorBuffer,
 }
 
 impl CompositorHandler for State {
@@ -87,9 +107,8 @@ impl XdgShellHandler for State {
         println!("TOPLEVEL nuovo! lo mappo nello Space e gli do il focus tastiera");
         let window = Window::new_wayland_window(surface);
         window.set_activate(true);
-        // Titlebar Lumeju: 28px, bordo 2px, ombra 8 anelli - per ora la Window e nuda,
-        // la decorazione arriva dopo, prima deve vedersi foot
-        self.space.map_element(window.clone(), (100, 100), false);
+        // La finestra va 28px piu' in basso: sopra ci sta la barra titolo Lumeju
+        self.space.map_element(window.clone(), (100, 100 + TITLEBAR_H), false);
         // Focus tastiera: senza questo foot non riceve i tasti
         let seat = self.seat.clone();
         let surface = window.toplevel().unwrap().wl_surface().clone();
@@ -201,6 +220,24 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
             if event.state() == ButtonState::Pressed {
                 if let Some(pointer) = state.seat.get_pointer() {
                     let loc = pointer.current_location();
+                    // X della decorazione Lumeju: 28px a destra della barra titolo.
+                    // Se il click e' li', chiudo la finestra e non mando niente a foot.
+                    let mut chiusa = false;
+                    for w in state.space.elements().cloned().collect::<Vec<_>>() {
+                        let wloc = state.space.element_location(&w).unwrap_or((100, 100).into());
+                        let bw = w.bbox().size.w.max(100);
+                        let btn = Rectangle::new(
+                            Point::from((wloc.x + bw - CLOSE_BTN_W, wloc.y - TITLEBAR_H)),
+                            Size::from((CLOSE_BTN_W, TITLEBAR_H)),
+                        );
+                        if btn.contains(loc.to_i32_round()) {
+                            if let Some(t) = w.toplevel() { let _ = t.send_close(); }
+                            state.space.unmap_elem(&w);
+                            chiusa = true;
+                            break;
+                        }
+                    }
+                    if chiusa { return; }
                     match superficie_sotto(state, loc) {
                         Some((surface, _)) => {
                             if let Some(kb) = state.seat.get_keyboard() {
@@ -234,14 +271,21 @@ fn render(state: &mut State) {
     // la Window ha geo 0x0 e Space scarta tutto -> 0 elementi.
     // Render diretto dall'albero: ogni Window -> suo toplevel surface + sottosuperfici.
     // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
-    let mut elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
+    let mut elements: Vec<LumejuRenderElement<GlesRenderer>> = Vec::new();
     for w in state.space.elements() {
         if let Some(t) = w.toplevel() {
             let surf = t.wl_surface().clone();
             let loc_l = state.space.element_location(w).unwrap_or((100, 100).into());
             let loc_p = Point::from((loc_l.x, loc_l.y));
-            let mut tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
-            elements.append(&mut tree);
+            let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
+            elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
+            // Barra titolo Lumeju sopra la finestra, larga quanto la finestra
+            let bw = w.bbox().size.w.max(100);
+            state.titlebar.update((bw, TITLEBAR_H), TITLEBAR_COLOR);
+            let bar_loc = Point::from((loc_l.x, loc_l.y - TITLEBAR_H));
+            elements.push(LumejuRenderElement::Solid(SolidColorRenderElement::from_buffer(
+                &state.titlebar, bar_loc, 1.0, 1.0, Kind::Unspecified,
+            )));
         }
     }
     let Some(damage) = state.damage.as_mut() else { return };
@@ -304,6 +348,7 @@ fn main() {
         output: output.clone(),
         backend: None,
         damage: None,
+        titlebar: SolidColorBuffer::new((800, TITLEBAR_H), TITLEBAR_COLOR),
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));
