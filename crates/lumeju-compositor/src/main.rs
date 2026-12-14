@@ -136,8 +136,9 @@ impl XdgShellHandler for State {
         println!("TOPLEVEL nuovo! lo mappo nello Space e gli do il focus tastiera");
         let window = Window::new_wayland_window(surface);
         window.set_activate(true);
-        // La finestra va 28px piu' in basso: sopra ci sta la barra titolo Lumeju
-        self.space.map_element(window.clone(), (100, 100 + TITLEBAR_H), false);
+        // La finestra va piu' in basso di quanto e' alta la barra: sopra ci sta la barra titolo Lumeju
+        let c = &self.cfg.compositor;
+        self.space.map_element(window.clone(), (c.window_x, c.window_y + c.titlebar_height as i32), false);
         // Focus tastiera: senza questo foot non riceve i tasti
         let seat = self.seat.clone();
         let surface = window.toplevel().unwrap().wl_surface().clone();
@@ -284,11 +285,12 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                         barre.push((sh.window, sh.loc, sh.size.w.max(100), true));
                     }
                     let mut gestito = false;
+                    let tbh = state.cfg.compositor.titlebar_height as i32;
                     for (w, wloc, bw, arrotolata) in barre {
-                        let base_y = wloc.y - TITLEBAR_H;
-                        let chiudi = Rectangle::new(Point::from((wloc.x + bw - 28, base_y)), Size::from((28, TITLEBAR_H)));
-                        let ingrandisci = Rectangle::new(Point::from((wloc.x + bw - 56, base_y)), Size::from((28, TITLEBAR_H)));
-                        let riduci = Rectangle::new(Point::from((wloc.x + bw - 84, base_y)), Size::from((28, TITLEBAR_H)));
+                        let base_y = wloc.y - tbh;
+                        let chiudi = Rectangle::new(Point::from((wloc.x + bw - 28, base_y)), Size::from((28, tbh)));
+                        let ingrandisci = Rectangle::new(Point::from((wloc.x + bw - 56, base_y)), Size::from((28, tbh)));
+                        let riduci = Rectangle::new(Point::from((wloc.x + bw - 84, base_y)), Size::from((28, tbh)));
                         let p = loc.to_i32_round();
                         if chiudi.contains(p) {
                             if let Some(t) = w.toplevel() { let _ = t.send_close(); }
@@ -333,14 +335,14 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                                     let size0 = w.bbox().size;
                                     state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
                                     let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
-                                    configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                                    configura(state, &w, (0, tbh).into(), Size::from((out.w, (out.h - tbh).max(100))));
                                 }
                             } else {
                                 let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
                                 let size0 = w.bbox().size;
                                 state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
                                 let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
-                                configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                                configura(state, &w, (0, tbh).into(), Size::from((out.w, (out.h - tbh).max(100))));
                             }
                             gestito = true;
                             break;
@@ -417,12 +419,12 @@ fn linea(pixels: &mut [u8], w: i32, h: i32, x0: i32, y0: i32, x1: i32, y1: i32, 
 }
 
 // Disegna tutta la barra: sfondo, menu a righe, titolo, icone riduci/ingrandisci/chiudi
-fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>) {
-    for y in 0..h { for x in 0..w { pixel(pixels, w, h, x, y, BAR_BG); } }
+fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>, bg: [u8; 4], fg: [u8; 4]) {
+    for y in 0..h { for x in 0..w { pixel(pixels, w, h, x, y, bg); } }
     // Menu a sinistra: tre righe
-    rect(pixels, w, h, 8, 9, 12, 2, BAR_FG);
-    rect(pixels, w, h, 8, 13, 12, 2, BAR_FG);
-    rect(pixels, w, h, 8, 17, 12, 2, BAR_FG);
+    rect(pixels, w, h, 8, 9, 12, 2, fg);
+    rect(pixels, w, h, 8, 13, 12, 2, fg);
+    rect(pixels, w, h, 8, 17, 12, 2, fg);
     // Titolo Lumeju
     if let Some(font) = font {
         let mut pen_x = 32.0f32;
@@ -438,7 +440,7 @@ fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>
                     if x < 0 || y < 0 || x >= w || y >= h { continue; }
                     let i = ((y * w + x) * 4) as usize;
                     for k in 0..3 {
-                        pixels[i + k] = ((BAR_FG[k] as u32 * a + pixels[i + k] as u32 * (255 - a)) / 255) as u8;
+                        pixels[i + k] = ((fg[k] as u32 * a + pixels[i + k] as u32 * (255 - a)) / 255) as u8;
                     }
                 }
             }
@@ -450,15 +452,15 @@ fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>
     let max_x = w - 56;
     let chiudi_x = w - 28;
     // Riduci: una riga in basso
-    rect(pixels, w, h, min_x + 8, 19, 12, 2, BAR_FG);
+    rect(pixels, w, h, min_x + 8, 19, 12, 2, fg);
     // Ingrandisci: quadrato vuoto
-    rect(pixels, w, h, max_x + 8, 8, 12, 2, BAR_FG);
-    rect(pixels, w, h, max_x + 8, 18, 12, 2, BAR_FG);
-    rect(pixels, w, h, max_x + 8, 8, 2, 12, BAR_FG);
-    rect(pixels, w, h, max_x + 18, 8, 2, 12, BAR_FG);
+    rect(pixels, w, h, max_x + 8, 8, 12, 2, fg);
+    rect(pixels, w, h, max_x + 8, 18, 12, 2, fg);
+    rect(pixels, w, h, max_x + 8, 8, 2, 12, fg);
+    rect(pixels, w, h, max_x + 18, 8, 2, 12, fg);
     // Chiudi: X
-    linea(pixels, w, h, chiudi_x + 8, 8, chiudi_x + 20, 20, BAR_FG);
-    linea(pixels, w, h, chiudi_x + 20, 8, chiudi_x + 8, 20, BAR_FG);
+    linea(pixels, w, h, chiudi_x + 8, 8, chiudi_x + 20, 20, fg);
+    linea(pixels, w, h, chiudi_x + 20, 8, chiudi_x + 8, 20, fg);
 }
 
 // Sposta la finestra e chiede a foot di ridisegnarsi a quella misura
@@ -470,22 +472,29 @@ fn configura(state: &mut State, w: &Window, loc: Point<i32, Logical>, size: Size
     }
 }
 
+// Colori della barra da cfg: sfondo e testo, con alfa pieno.
+fn colori_barra(cfg: &common_config::CompositorConfig) -> ([u8; 4], [u8; 4]) {
+    let c = &cfg.compositor;
+    ([c.titlebar_bg.0, c.titlebar_bg.1, c.titlebar_bg.2, 255],
+     [c.titlebar_text.0, c.titlebar_text.1, c.titlebar_text.2, 255])
+}
+
 // Disegna la barra Lumeju per una finestra: ridisegna il buffer solo se cambia larghezza
-fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32) -> LumejuRenderElement<GlesRenderer> {
+fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32, tbh: i32, bg: [u8; 4], fg: [u8; 4]) -> LumejuRenderElement<GlesRenderer> {
     if *titlebar_width != bw {
-        *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, TITLEBAR_H), 1, Transform::Normal, None);
+        *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, tbh), 1, Transform::Normal, None);
         {
             let font = font.clone();
             let mut ctx = titlebar.render();
             ctx.draw(|pixels| {
-                disegna_barra(pixels, bw, TITLEBAR_H, font.as_ref());
-                Result::<_, ()>::Ok(vec![Rectangle::from_size((bw, TITLEBAR_H).into())])
+                disegna_barra(pixels, bw, tbh, font.as_ref(), bg, fg);
+                Result::<_, ()>::Ok(vec![Rectangle::from_size((bw, tbh).into())])
             }).ok();
-            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((bw, TITLEBAR_H).into())]));
+            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((bw, tbh).into())]));
         }
         *titlebar_width = bw;
     }
-    let bar_loc = Point::from((loc.x as f64, (loc.y - TITLEBAR_H) as f64));
+    let bar_loc = Point::from((loc.x as f64, (loc.y - tbh) as f64));
     let bar_el = MemoryRenderBufferRenderElement::from_buffer(
         renderer, bar_loc, titlebar, None, None, None, Kind::Unspecified,
     ).expect("barra titolo: upload in GPU fallito");
@@ -507,6 +516,7 @@ fn render(state: &mut State) {
     // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
     let mut elements: Vec<LumejuRenderElement<GlesRenderer>> = Vec::new();
     let finestre: Vec<Window> = state.space.elements().cloned().collect();
+    let (bg, fg) = colori_barra(&state.cfg);
     for w in &finestre {
         if let Some(t) = w.toplevel() {
             let surf = t.wl_surface().clone();
@@ -515,13 +525,13 @@ fn render(state: &mut State) {
             let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
             elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
             let bw = w.bbox().size.w.max(100);
-            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw));
+            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw, state.cfg.compositor.titlebar_height as i32, bg, fg));
         }
     }
     // Barre delle finestre arrotolate: solo barra, senza contenuto
     let arrotolate = state.shaded.clone();
     for sh in &arrotolate {
-        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100)));
+        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100), state.cfg.compositor.titlebar_height as i32, bg, fg));
     }
     let Some(damage) = state.damage.as_mut() else { return };
     match damage.render_output(renderer, age, &elements, [0.1, 0.1, 0.15, 1.0]) {
@@ -556,11 +566,13 @@ fn main() {
         Ok(d) => d, Err(e) => { eprintln!("ERRORE creo Display: {e:?}"); return; }
     };
     let mut dh = display.handle();
+    // Configurazione da lumeju-common: la uso per tastiera, barra e State
+    let cfg_iniziale = common_config::load_compositor();
     let mut seat_state = SeatState::new();
     let mut seat = seat_state.new_wl_seat(&dh, "lumeju-seat");
     // Senza capabilities foot scarta il seat come "too old"
     let _pointer = seat.add_pointer();
-    let _keyboard = seat.add_keyboard(XkbConfig { layout: "it", ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
+    let _keyboard = seat.add_keyboard(XkbConfig { layout: cfg_iniziale.compositor.keyboard_layout.as_str(), ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
     // wl_output: senza questo foot aspetta e non crea mai il Toplevel
     let output = Output::new("Lumeju-1".to_string(), PhysicalProperties { size: (300, 200).into(), subpixel: Subpixel::Unknown, make: "Lumeju".to_string(), model: "Lumeju-1".to_string() });
     output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), Some(Transform::Flipped180), None, None);
@@ -582,12 +594,12 @@ fn main() {
         output: output.clone(),
         backend: None,
         damage: None,
-        titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, TITLEBAR_H), 1, Transform::Normal, None),
+        titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, cfg_iniziale.compositor.titlebar_height as i32), 1, Transform::Normal, None),
         titlebar_width: 0,
         font: carica_font(),
         shaded: Vec::new(),
         maximized: None,
-        cfg: common_config::load_compositor(),
+        cfg: cfg_iniziale,
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));
