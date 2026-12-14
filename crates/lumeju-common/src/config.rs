@@ -748,3 +748,97 @@ mod tests {
         assert_eq!(c.calendar.month_width, 400);
     }
 }
+// Da accodare in fondo a crates/lumeju-common/src/config.rs.
+// Segue lo stesso modello di PanelConfig / ConfirmConfig: predefiniti nel
+// codice, poi lumeju-common.conf, poi lumeju-compositor.conf (l'ultimo vince).
+
+pub const COMPOSITOR_CONF: &str = "lumeju-compositor.conf";
+
+/// Sezione [compositor] di lumeju-compositor.conf: le cose proprie del compositor.
+/// I predefiniti sono quelli già approvati e usati nel codice; si possono
+/// sovrascrivere in lumeju-common.conf o in lumeju-compositor.conf.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct CompositorSettings {
+    /// Altezza della barra titolo Lumeju, in pixel logici.
+    pub titlebar_height: u32,
+    /// Spessore del bordo della finestra, in pixel logici.
+    pub border: u32,
+    /// Anelli dell'ombra della finestra.
+    pub shadow_rings: u32,
+    /// Sfondo della barra titolo: il grigio scuro approvato.
+    pub titlebar_bg: crate::palette::Rgb,
+    /// Testo della barra titolo.
+    pub titlebar_text: crate::palette::Rgb,
+    /// Layout tastiera del seat (es. "it").
+    pub keyboard_layout: String,
+    /// Posizione della prima finestra (la barra sta sopra di lei).
+    pub window_x: i32,
+    pub window_y: i32,
+    /// Backend video: "winit" dentro un altro compositor, "drm" diretto su TTY.
+    pub backend: String,
+}
+
+impl Default for CompositorSettings {
+    fn default() -> Self {
+        CompositorSettings {
+            titlebar_height: 28,
+            border: 2,
+            shadow_rings: 8,
+            titlebar_bg: crate::palette::Rgb(0x29, 0x29, 0x33),
+            titlebar_text: crate::palette::Rgb(0xef, 0xf0, 0xf1),
+            keyboard_layout: "it".into(),
+            window_x: 100,
+            window_y: 100,
+            backend: "winit".into(),
+        }
+    }
+}
+
+/// Configurazione del compositor: sezioni comuni (colori, icone, lingua)
+/// + la sua sezione [compositor].
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CompositorConfig {
+    pub colors: Palette,
+    pub icons: IconSettings,
+    pub language: LanguageSettings,
+    pub compositor: CompositorSettings,
+}
+
+/// Carica la configurazione del compositor: predefiniti, poi common, poi compositor.
+pub fn load_compositor() -> CompositorConfig {
+    load_compositor_from(&config_dir())
+}
+
+pub fn load_compositor_from(dir: &Path) -> CompositorConfig {
+    load_merged(dir, COMPOSITOR_CONF)
+}
+
+#[cfg(test)]
+mod compositor_config_tests {
+    use super::*;
+
+    #[test]
+    fn compositor_defaults() {
+        let c: CompositorConfig = toml::Table::new().try_into().unwrap();
+        assert_eq!(c.compositor.titlebar_height, 28);
+        assert_eq!(c.compositor.border, 2);
+        assert_eq!(c.compositor.shadow_rings, 8);
+        assert_eq!(c.compositor.titlebar_bg, crate::palette::Rgb(0x29, 0x29, 0x33));
+        assert_eq!(c.compositor.keyboard_layout, "it");
+        assert_eq!(c.compositor.backend, "winit");
+    }
+
+    #[test]
+    fn compositor_override() {
+        let c: CompositorConfig = "[compositor]\ntitlebar_height = 32\n[colors]\nbar_bg = \"#102030\"\n"
+            .parse::<toml::Table>()
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(c.compositor.titlebar_height, 32);
+        assert_eq!(c.compositor.border, 2);
+        assert_eq!((c.colors.bar_bg.0, c.colors.bar_bg.1, c.colors.bar_bg.2), (0x10, 0x20, 0x30));
+    }
+}

@@ -3,7 +3,7 @@
 mod config;
 mod decorations;
 
-use config::Config;
+use lumeju_common::config as common_config;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
 use smithay::reexports::calloop::EventLoop;
 use smithay::wayland::compositor::{CompositorState, CompositorHandler, CompositorClientState};
@@ -107,6 +107,8 @@ struct State {
     shaded: Vec<ShadedWindow>,
     // Finestra ingrandita, con la geometria da ripristinare
     maximized: Option<MaximizedWindow>,
+    // Configurazione da lumeju-common (predefiniti + .conf)
+    cfg: common_config::CompositorConfig,
 }
 
 impl CompositorHandler for State {
@@ -546,10 +548,8 @@ fn main() {
         Ok(f) => f,
         Err(msg) => { eprintln!("{}", msg); return; }
     };
-    let args: Vec<String> = std::env::args().collect();
-    let path = args.iter().find(|a| a.ends_with(".toml"))
-        .cloned().unwrap_or_else(|| "lumeju/lumeju-compositor.toml".to_string());
-    let _cfg = Config::load(&path);
+    // La configurazione la carica State, da lumeju-common (predefiniti ->
+    // ~/.config/lumeju/lumeju-common.conf -> lumeju-compositor.conf).
     println!("lumeju-compositor - Wayland passo 2: wl_compositor + xdg_shell + wl_shm");
 
     let mut display: Display<State> = match Display::new() {
@@ -587,6 +587,7 @@ fn main() {
         font: carica_font(),
         shaded: Vec::new(),
         maximized: None,
+        cfg: common_config::load_compositor(),
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));

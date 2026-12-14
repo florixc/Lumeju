@@ -6,6 +6,6 @@ edition = "2021"
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.8"
-smithay = "0.4"
-
-
+smithay = { version = "0.4", features = ["backend_winit", "backend_egl", "renderer_gl", "desktop", "wayland_frontend"] }
+fontdue = "0.9"
+lumeju-common = { path = "../lumeju-common" }
