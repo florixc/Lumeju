@@ -7,6 +7,7 @@ use config::Config;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
 use smithay::reexports::calloop::EventLoop;
 use smithay::wayland::compositor::{CompositorState, CompositorHandler, CompositorClientState};
+use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::wayland::shell::xdg::{XdgShellState, XdgShellHandler, ToplevelSurface, PopupSurface, PositionerState};
 use smithay::wayland::shm::{ShmState, ShmHandler};
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
@@ -29,8 +30,26 @@ use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::Client;
+use smithay::backend::renderer::{gles::GlesRenderer, Bind, Frame, Renderer, damage::OutputDamageTracker};
+use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend, WinitInput};
+use smithay::backend::input::{InputEvent, KeyboardKeyEvent, PointerButtonEvent, ButtonState, Event, AbsolutePositionEvent};
+use smithay::input::keyboard::FilterResult;
+use smithay::utils::SERIAL_COUNTER;
+use smithay::desktop::WindowSurfaceType;
+use smithay::desktop::{Space, Window, LayerSurface};
+use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
+use smithay::backend::renderer::element::Kind;
+use smithay::output::Output as SmithayOutput;
+use smithay::utils::{Logical, Point, Rectangle, Transform, Scale};
+use smithay::input::keyboard::KeyboardHandle;
+use smithay::input::pointer::{CursorImageStatus, PointerHandle, MotionEvent, ButtonEvent};
+use smithay::reexports::calloop::generic::Generic;
+use smithay::wayland::compositor::{with_states, with_surface_tree_downward, TraversalAction};
+use smithay::desktop::space::SpaceElement;
 
 struct State {
+    space: Space<Window>,
+    seat: Seat<Self>,
     compositor: CompositorState,
     compositor_client_state: CompositorClientState,
     xdg_shell: XdgShellState,
@@ -38,6 +57,9 @@ struct State {
     seat_state: SeatState<Self>,
     output_manager: OutputManagerState,
     data_device_state: DataDeviceState,
+    output: Output,
+    backend: Option<WinitGraphicsBackend<GlesRenderer>>,
+    damage: Option<OutputDamageTracker>,
 }
 
 impl CompositorHandler for State {
@@ -45,15 +67,34 @@ impl CompositorHandler for State {
     fn client_compositor_state<'a>(&self, _client: &'a Client) -> &'a CompositorClientState {
         unsafe { &*( &self.compositor_client_state as *const CompositorClientState ) }
     }
-    fn commit(&mut self, _surface: &WlSurface) {
-        println!("COMMIT superficie - il client ha disegnato un frame!");
+    fn commit(&mut self, surface: &WlSurface) {
+        // Senza questo view() resta None e render_elements_from_surface_tree torna 0:
+        // importa il buffer e aggiorna RendererSurfaceState
+        on_commit_buffer_handler::<State>(surface);
+        // foot ha disegnato: trova la sua Window e chiedi il redraw, solo lei
+        for w in self.space.elements().cloned().collect::<Vec<_>>() {
+            if w.toplevel().map(|t| t.wl_surface() == surface).unwrap_or(false) {
+                w.on_commit();
+            }
+        }
+        // Render solo qui: foot ha disegnato davvero, non a ogni evento Winit
+        render(self);
     }
 }
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState { &mut self.xdg_shell }
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        println!("TOPLEVEL nuovo!");
-        let _ = surface.send_configure();
+        println!("TOPLEVEL nuovo! lo mappo nello Space e gli do il focus tastiera");
+        let window = Window::new_wayland_window(surface);
+        window.set_activate(true);
+        // Titlebar Lumeju: 28px, bordo 2px, ombra 8 anelli - per ora la Window e nuda,
+        // la decorazione arriva dopo, prima deve vedersi foot
+        self.space.map_element(window.clone(), (100, 100), false);
+        // Focus tastiera: senza questo foot non riceve i tasti
+        let seat = self.seat.clone();
+        let surface = window.toplevel().unwrap().wl_surface().clone();
+        seat.get_keyboard().unwrap().set_focus(self, Some(surface), 0.into());
+        let _ = window.toplevel().unwrap().send_configure();
     }
     fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) { println!("POPUP nuovo"); }
     fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
@@ -127,6 +168,97 @@ fn prende_lock(path: &str) -> Result<std::fs::File, String> {
     }
 }
 
+// Superficie sotto il cursore: (surface, origine della surface nello spazio globale)
+fn superficie_sotto(state: &State, loc: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    state.space.element_under(loc).and_then(|(window, window_loc)| {
+        window.surface_under(loc - window_loc.to_f64(), WindowSurfaceType::ALL)
+            .map(|(surface, surface_loc)| (surface, (window_loc + surface_loc).to_f64()))
+    })
+}
+
+// Eventi da winit (finestra Labwc) -> seat Lumeju -> client foot
+fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
+    match ev {
+        InputEvent::Keyboard { event } => {
+            let serial = SERIAL_COUNTER.next_serial();
+            if let Some(kb) = state.seat.get_keyboard() {
+                kb.input(state, event.key_code(), event.state(), serial, event.time() as u32, |_, _, _| FilterResult::<()>::Forward);
+            }
+        }
+        InputEvent::PointerMotionAbsolute { event } => {
+            let serial = SERIAL_COUNTER.next_serial();
+            // position() e in Raw, il compositor ragiona in Logical (scala 1:1 qui)
+            let loc: Point<f64, Logical> = Point::from((event.position().x, event.position().y));
+            let focus = superficie_sotto(state, loc);
+            if let Some(pointer) = state.seat.get_pointer() {
+                let motion = MotionEvent { location: loc, serial, time: event.time() as u32 };
+                pointer.motion(state, focus, &motion);
+            }
+        }
+        InputEvent::PointerButton { event } => {
+            let serial = SERIAL_COUNTER.next_serial();
+            // Click-to-focus: la tastiera va alla superficie sotto il cursore
+            if event.state() == ButtonState::Pressed {
+                if let Some(pointer) = state.seat.get_pointer() {
+                    let loc = pointer.current_location();
+                    match superficie_sotto(state, loc) {
+                        Some((surface, _)) => {
+                            if let Some(kb) = state.seat.get_keyboard() {
+                                kb.set_focus(state, Some(surface), serial);
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            if let Some(pointer) = state.seat.get_pointer() {
+                // ButtonEvent vuole il codice evdev u32, non l'enum MouseButton
+                let btn = ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time() as u32 };
+                pointer.button(state, &btn);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn render(state: &mut State) {
+    // 0.4.4: bind() torna solo (), poi renderer()
+    let Some(backend) = state.backend.as_mut() else { return };
+    if let Err(e) = backend.bind() { eprintln!("ERRORE bind winit: {e:?}"); return; }
+    // Eta' vera del backbuffer: con 0 il damage tracker ridisegna TUTTO lo schermo
+    // (1280x800) a ogni frame, ed e' quella la lentezza. Con l'eta' giusta ridisegna
+    // solo la riga di testo cambiata.
+    let age = backend.buffer_age().unwrap_or(0);
+    let renderer = backend.renderer();
+    // NON uso space_render_elements: foot non manda set_window_geometry,
+    // la Window ha geo 0x0 e Space scarta tutto -> 0 elementi.
+    // Render diretto dall'albero: ogni Window -> suo toplevel surface + sottosuperfici.
+    // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
+    let mut elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
+    for w in state.space.elements() {
+        if let Some(t) = w.toplevel() {
+            let surf = t.wl_surface().clone();
+            let loc_l = state.space.element_location(w).unwrap_or((100, 100).into());
+            let loc_p = Point::from((loc_l.x, loc_l.y));
+            let mut tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
+            elements.append(&mut tree);
+        }
+    }
+    let Some(damage) = state.damage.as_mut() else { return };
+    match damage.render_output(renderer, age, &elements, [0.1, 0.1, 0.15, 1.0]) {
+        Ok(_r) => {}
+        Err(e) => println!("RENDER errore: {:?}", e),
+    }
+    let _ = backend.submit(None);
+    // Frame callback: senza questo foot resta fermo al primo frame (nero)
+    // e non ridisegna mai il prompt, nemmeno quando riceve i tasti.
+    let output = state.output.clone();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    for w in state.space.elements() {
+        w.send_frame(&output, now, Some(std::time::Duration::from_millis(16)), |_, _| Some(output.clone()));
+    }
+}
+
 fn main() {
     // Single-instance per utente: un solo Lumeju per volta
     // Lock in $XDG_RUNTIME_DIR, cosi ogni utente ha il suo e non si pestano i piedi
@@ -154,9 +286,14 @@ fn main() {
     let _keyboard = seat.add_keyboard(XkbConfig { layout: "it", ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
     // wl_output: senza questo foot aspetta e non crea mai il Toplevel
     let output = Output::new("Lumeju-1".to_string(), PhysicalProperties { size: (300, 200).into(), subpixel: Subpixel::Unknown, make: "Lumeju".to_string(), model: "Lumeju-1".to_string() });
-    output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), None, None, None);
+    output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), Some(Transform::Flipped180), None, None);
     let _output_global = output.create_global::<State>(&dh);
+    let mut event_loop_pre: EventLoop<'static, State> = match EventLoop::try_new() {
+        Ok(l) => l, Err(e) => { eprintln!("ERRORE event loop: {e:?}"); return; }
+    };
     let mut state = State {
+        space: Space::default(),
+        seat: seat.clone(),
         compositor: CompositorState::new::<State>(&dh),
         compositor_client_state: CompositorClientState::default(),
         xdg_shell: XdgShellState::new::<State>(&dh),
@@ -164,8 +301,36 @@ fn main() {
         seat_state,
         output_manager: OutputManagerState::new(),
         data_device_state: DataDeviceState::new::<State>(&dh),
+        output: output.clone(),
+        backend: None,
+        damage: None,
     };
+    // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
+    state.space.map_output(&output, (0, 0));
 
+    // --- Backend video winit 0.4: init() senza argomenti ---
+    let (mut backend, winit_loop) = match winit::init::<GlesRenderer>() {
+        Ok(b) => b,
+        Err(e) => { eprintln!("ERRORE init winit: {e:?}"); return; }
+    };
+    let size = backend.window_size();
+    output.change_current_state(Some(Mode { size, refresh: 60000 }), Some(Transform::Flipped180), None, None);
+    state.damage = Some(OutputDamageTracker::from_output(&output));
+    state.backend = Some(backend);
+    // WinitEventLoop come sorgente calloop: Redraw -> render, Resized -> aggiorna Output
+    if let Err(e) = event_loop_pre.handle().insert_source(winit_loop, |ev, _, st: &mut State| {
+        match ev {
+            WinitEvent::Resized { size, .. } => {
+                st.output.change_current_state(Some(Mode { size, refresh: 60000 }), None, None, None);
+            }
+            WinitEvent::Redraw => { render(st); }
+            WinitEvent::Input(ev) => { gestisci_input(st, ev); }
+            WinitEvent::CloseRequested => { println!("Winit: chiusura richiesta"); std::process::exit(0); }
+            _ => {}
+        }
+    }) {
+        eprintln!("ERRORE insert_source winit: {e:?}"); return;
+    }
     // ListeningSocket grezzo: lo accetto io nel loop, con il DisplayHandle vero di main
     let listening = match ListeningSocket::bind_auto("wayland", 0..10) {
         Ok(s) => s, Err(e) => { eprintln!("ERRORE bind socket: {e:?}"); return; }
@@ -176,11 +341,9 @@ fn main() {
     println!("  WAYLAND_DISPLAY={} XDG_RUNTIME_DIR=/run/user/$(id -u) foot", socket_name);
     println!("Resto in ascolto finche non mi fermi (Ctrl+C).");
 
-    let mut event_loop: EventLoop<'static, State> = match EventLoop::try_new() {
-        Ok(l) => l, Err(e) => { eprintln!("ERRORE event loop: {e:?}"); return; }
-    };
+    let mut event_loop = event_loop_pre;
     loop {
-        let _ = event_loop.dispatch(Some(std::time::Duration::from_millis(50)), &mut state);
+        let _ = event_loop.dispatch(Some(std::time::Duration::from_millis(5)), &mut state);
         // Accetta i client in arrivo, se ce ne sono
         match listening.accept() {
             Ok(Some(stream)) => {
