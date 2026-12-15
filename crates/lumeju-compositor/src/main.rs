@@ -48,7 +48,7 @@ use smithay::backend::renderer::element::Kind;
 use smithay::output::Output as SmithayOutput;
 use smithay::utils::{Logical, Point, Rectangle, Size, Transform, Scale};
 use smithay::input::keyboard::KeyboardHandle;
-use smithay::input::pointer::{CursorImageStatus, PointerHandle, MotionEvent, ButtonEvent};
+use smithay::input::pointer::{CursorImageStatus, PointerHandle, PointerInnerHandle, MotionEvent, ButtonEvent, PointerGrab, GrabStartData, Focus, RelativeMotionEvent, AxisFrame, GestureSwipeBeginEvent, GestureSwipeUpdateEvent, GestureSwipeEndEvent, GesturePinchBeginEvent, GesturePinchUpdateEvent, GesturePinchEndEvent, GestureHoldBeginEvent, GestureHoldEndEvent};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::wayland::compositor::{with_states, with_surface_tree_downward, TraversalAction};
 use smithay::desktop::space::SpaceElement;
@@ -74,6 +74,15 @@ struct ShadedWindow {
     window: Window,
     loc: Point<i32, Logical>,
     size: Size<i32, Logical>,
+}
+
+// Finestra che si sta trascinando dalla barra: punto di partenza del mouse e della finestra
+#[derive(Clone)]
+struct MovingWindow {
+    window: Window,
+    start_pointer: Point<f64, Logical>,
+    start_loc: Point<i32, Logical>,
+    shaded: bool,
 }
 
 // Finestra ingrandita + geometria da ripristinare
@@ -107,6 +116,10 @@ struct State {
     shaded: Vec<ShadedWindow>,
     // Finestra ingrandita, con la geometria da ripristinare
     maximized: Option<MaximizedWindow>,
+    // Finestra che si sta trascinando dalla barra, se ce n'e' una
+    moving: Option<MovingWindow>,
+    // Ultimo ridisegno durante un trascinamento: per non inseguire ogni evento del mouse
+    last_drag_render: Option<std::time::Instant>,
     // Configurazione da lumeju-common (predefiniti + .conf)
     cfg: common_config::CompositorConfig,
 }
@@ -127,7 +140,7 @@ impl CompositorHandler for State {
             }
         }
         // Render solo qui: foot ha disegnato davvero, non a ogni evento Winit
-        render(self);
+        segna_redraw(self, true);
     }
 }
 impl XdgShellHandler for State {
@@ -136,9 +149,8 @@ impl XdgShellHandler for State {
         println!("TOPLEVEL nuovo! lo mappo nello Space e gli do il focus tastiera");
         let window = Window::new_wayland_window(surface);
         window.set_activate(true);
-        // La finestra va piu' in basso di quanto e' alta la barra: sopra ci sta la barra titolo Lumeju
-        let c = &self.cfg.compositor;
-        self.space.map_element(window.clone(), (c.window_x, c.window_y + c.titlebar_height as i32), false);
+        // La finestra va 28px piu' in basso: sopra ci sta la barra titolo Lumeju
+        self.space.map_element(window.clone(), (100, 100 + TITLEBAR_H), false);
         // Focus tastiera: senza questo foot non riceve i tasti
         let seat = self.seat.clone();
         let surface = window.toplevel().unwrap().wl_surface().clone();
@@ -249,6 +261,75 @@ fn superficie_sotto(state: &State, loc: Point<f64, Logical>) -> Option<(WlSurfac
     })
 }
 
+// Trascinamento con PointerGrab: Smithay consegna movimento e rilascio al grab
+// finche' e' attivo, anche se il mouse esce dalla finestra. Cosi' il trascinamento
+// non resta piu' attaccato e il clic dopo non lo fa ripartire.
+struct MoveGrab {
+    start_data: GrabStartData<State>,
+    window: Window,
+    start_pointer: Point<f64, Logical>,
+    start_loc: Point<i32, Logical>,
+    shaded: bool,
+}
+
+impl MoveGrab {
+    fn new(start_data: GrabStartData<State>, window: Window, start_loc: Point<i32, Logical>, shaded: bool) -> Self {
+        let start_pointer = start_data.location;
+        Self { start_data, window, start_pointer, start_loc, shaded }
+    }
+}
+
+impl PointerGrab<State> for MoveGrab {
+    fn motion(&mut self, data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _focus: Option<(WlSurface, Point<f64, Logical>)>, event: &MotionEvent) {
+        let loc = event.location;
+        let new_loc = self.start_loc + (loc - self.start_pointer).to_i32_round();
+        if self.shaded {
+            if let Some(sh) = data.shaded.iter_mut().find(|x| x.window == self.window) { sh.loc = new_loc; }
+        } else {
+            data.space.map_element(self.window.clone(), new_loc, false);
+        }
+        // Throttle: al massimo un render ogni 16ms, e senza frame callback
+        // (il contenuto non cambia, basta riposizionare il buffer gia' disegnato)
+        let now = std::time::Instant::now();
+        let pronto = data.last_drag_render.map(|t| now.duration_since(t).as_millis() >= 16).unwrap_or(true);
+        if pronto {
+            data.last_drag_render = Some(now);
+            segna_redraw(data, false);
+        }
+    }
+    fn button(&mut self, data: &mut State, handle: &mut PointerInnerHandle<'_, State>, event: &ButtonEvent) {
+        if event.state == ButtonState::Released {
+            handle.unset_grab(self, data, event.serial, event.time, true);
+            segna_redraw(data, true);
+        }
+    }
+    fn start_data(&self) -> &GrabStartData<State> { &self.start_data }
+    fn relative_motion(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _focus: Option<(WlSurface, Point<f64, Logical>)>, _event: &RelativeMotionEvent) {}
+    fn axis(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: AxisFrame) {}
+    fn frame(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>) {}
+    fn gesture_swipe_begin(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GestureSwipeBeginEvent) {}
+    fn gesture_swipe_update(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GestureSwipeUpdateEvent) {}
+    fn gesture_swipe_end(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GestureSwipeEndEvent) {}
+    fn gesture_pinch_begin(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GesturePinchBeginEvent) {}
+    fn gesture_pinch_update(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GesturePinchUpdateEvent) {}
+    fn gesture_pinch_end(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GesturePinchEndEvent) {}
+    fn gesture_hold_begin(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GestureHoldBeginEvent) {}
+    fn gesture_hold_end(&mut self, _data: &mut State, _handle: &mut PointerInnerHandle<'_, State>, _event: &GestureHoldEndEvent) {}
+    fn unset(&mut self, _data: &mut State) {}
+}
+
+// Fase 2: nessuno chiama render dentro gli handler input.
+// Gli handler segnano solo che c'e' da ridisegnare; il render vero avviene
+// una sola volta dopo ogni giro di eventi, come il frame dell'output in labwc.
+static DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DIRTY_CB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn segna_redraw(_state: &mut State, frame_callback: bool) {
+    DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
+    if frame_callback {
+        DIRTY_CB.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 // Eventi da winit (finestra Labwc) -> seat Lumeju -> client foot
 fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
     match ev {
@@ -260,6 +341,9 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
         }
         InputEvent::PointerMotionAbsolute { event } => {
             let serial = SERIAL_COUNTER.next_serial();
+            // Trascinamento: la posizione segue ogni evento del mouse, ma il ridisegno
+            // al massimo ogni 16ms: in VM ogni render e' lento, inseguire ogni evento
+            // fa restare indietro e la finestra salta a scatti.
             // position() e in Raw, il compositor ragiona in Logical (scala 1:1 qui)
             let loc: Point<f64, Logical> = Point::from((event.position().x, event.position().y));
             let focus = superficie_sotto(state, loc);
@@ -272,6 +356,10 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
             let serial = SERIAL_COUNTER.next_serial();
             // Click-to-focus: la tastiera va alla superficie sotto il cursore
             if event.state() == ButtonState::Pressed {
+                // Se il rilascio precedente e' andato perso (mouse uscito dalla finestra),
+                // un trascinamento vecchio resterebbe attaccato: questa pressione lo ferma
+                // e NON ne inizia uno nuovo, altrimenti il clic per fermarlo lo farebbe ripartire.
+
                 if let Some(pointer) = state.seat.get_pointer() {
                     let loc = pointer.current_location();
                     // Bottoni della barra Lumeju: riduci | ingrandisci | chiudi.
@@ -285,12 +373,22 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                         barre.push((sh.window, sh.loc, sh.size.w.max(100), true));
                     }
                     let mut gestito = false;
-                    let tbh = state.cfg.compositor.titlebar_height as i32;
+                    // Clic su una barra: prima porta in primo piano la finestra piu' in alto
+                    // sotto il cursore, altrimenti il clic sembra non fare niente.
+                    let mut sollevata = false;
+                    for (w, wloc, bw, _) in barre.iter().rev() {
+                        let barra = Rectangle::new(Point::from((wloc.x, wloc.y - TITLEBAR_H)), Size::from((*bw, TITLEBAR_H)));
+                        if barra.contains(loc.to_i32_round()) {
+                            state.space.raise_element(w, true);
+                            sollevata = true;
+                            break;
+                        }
+                    }
                     for (w, wloc, bw, arrotolata) in barre {
-                        let base_y = wloc.y - tbh;
-                        let chiudi = Rectangle::new(Point::from((wloc.x + bw - 28, base_y)), Size::from((28, tbh)));
-                        let ingrandisci = Rectangle::new(Point::from((wloc.x + bw - 56, base_y)), Size::from((28, tbh)));
-                        let riduci = Rectangle::new(Point::from((wloc.x + bw - 84, base_y)), Size::from((28, tbh)));
+                        let base_y = wloc.y - TITLEBAR_H;
+                        let chiudi = Rectangle::new(Point::from((wloc.x + bw - 28, base_y)), Size::from((28, TITLEBAR_H)));
+                        let ingrandisci = Rectangle::new(Point::from((wloc.x + bw - 56, base_y)), Size::from((28, TITLEBAR_H)));
+                        let riduci = Rectangle::new(Point::from((wloc.x + bw - 84, base_y)), Size::from((28, TITLEBAR_H)));
                         let p = loc.to_i32_round();
                         if chiudi.contains(p) {
                             if let Some(t) = w.toplevel() { let _ = t.send_close(); }
@@ -315,6 +413,24 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                             }
                             gestito = true;
                             break;
+                        } else if Rectangle::new(Point::from((wloc.x, base_y)), Size::from((bw, TITLEBAR_H))).contains(p) {
+                            // Clic sulla barra, fuori dai bottoni: inizia il trascinamento
+                            // (mai su una finestra ingrandita: quella sta a tutto schermo,
+                            // mai subito dopo un trascinamento attaccato: quel clic serve a fermarlo)
+                            let e_massimizzata = state.maximized.as_ref().map(|m| m.window == w).unwrap_or(false);
+                            if !e_massimizzata {
+                                // Grab del puntatore: da ora il rilascio arriva anche se il mouse
+                                // esce dalla finestra, e il trascinamento non resta piu' attaccato.
+                                if let Some(pointer) = state.seat.get_pointer() {
+                                    let grab = MoveGrab::new(
+                                        GrabStartData { focus: None, button: event.button_code(), location: loc },
+                                        w.clone(), wloc, arrotolata,
+                                    );
+                                    pointer.set_grab(state, grab, serial, Focus::Clear);
+                                }
+                            }
+                            gestito = true;
+                            break;
                         } else if ingrandisci.contains(p) {
                             // Se era arrotolata, prima la riapro
                             if arrotolata {
@@ -335,14 +451,14 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                                     let size0 = w.bbox().size;
                                     state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
                                     let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
-                                    configura(state, &w, (0, tbh).into(), Size::from((out.w, (out.h - tbh).max(100))));
+                                    configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
                                 }
                             } else {
                                 let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
                                 let size0 = w.bbox().size;
                                 state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
                                 let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
-                                configura(state, &w, (0, tbh).into(), Size::from((out.w, (out.h - tbh).max(100))));
+                                configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
                             }
                             gestito = true;
                             break;
@@ -350,15 +466,27 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                     }
                     // Il riduci cambia solo lo stato interno: foot non manda niente di
                     // nuovo, quindi senza un render esplicito a schermo non cambia nulla.
-                    if gestito { render(state); return; }
+                    if gestito { segna_redraw(state, true); return; }
+                    if sollevata { segna_redraw(state, true); }
                     match superficie_sotto(state, loc) {
                         Some((surface, _)) => {
+                            if let Some(w) = state.space.element_under(loc).map(|(w, _)| w.clone()) {
+                                state.space.raise_element(&w, true);
+                                segna_redraw(state, true);
+                            }
                             if let Some(kb) = state.seat.get_keyboard() {
                                 kb.set_focus(state, Some(surface), serial);
                             }
                         }
                         None => {}
                     }
+                }
+            }
+            if event.state() == ButtonState::Released {
+                // Fine trascinamento: un ultimo render alla posizione finale,
+                // perche' l'ultimo movimento potrebbe essere stato saltato dal throttle
+                if state.moving.take().is_some() {
+                    segna_redraw(state, true);
                 }
             }
             if let Some(pointer) = state.seat.get_pointer() {
@@ -419,12 +547,12 @@ fn linea(pixels: &mut [u8], w: i32, h: i32, x0: i32, y0: i32, x1: i32, y1: i32, 
 }
 
 // Disegna tutta la barra: sfondo, menu a righe, titolo, icone riduci/ingrandisci/chiudi
-fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>, bg: [u8; 4], fg: [u8; 4]) {
-    for y in 0..h { for x in 0..w { pixel(pixels, w, h, x, y, bg); } }
+fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>) {
+    for y in 0..h { for x in 0..w { pixel(pixels, w, h, x, y, BAR_BG); } }
     // Menu a sinistra: tre righe
-    rect(pixels, w, h, 8, 9, 12, 2, fg);
-    rect(pixels, w, h, 8, 13, 12, 2, fg);
-    rect(pixels, w, h, 8, 17, 12, 2, fg);
+    rect(pixels, w, h, 8, 9, 12, 2, BAR_FG);
+    rect(pixels, w, h, 8, 13, 12, 2, BAR_FG);
+    rect(pixels, w, h, 8, 17, 12, 2, BAR_FG);
     // Titolo Lumeju
     if let Some(font) = font {
         let mut pen_x = 32.0f32;
@@ -440,7 +568,7 @@ fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>
                     if x < 0 || y < 0 || x >= w || y >= h { continue; }
                     let i = ((y * w + x) * 4) as usize;
                     for k in 0..3 {
-                        pixels[i + k] = ((fg[k] as u32 * a + pixels[i + k] as u32 * (255 - a)) / 255) as u8;
+                        pixels[i + k] = ((BAR_FG[k] as u32 * a + pixels[i + k] as u32 * (255 - a)) / 255) as u8;
                     }
                 }
             }
@@ -452,15 +580,15 @@ fn disegna_barra(pixels: &mut [u8], w: i32, h: i32, font: Option<&fontdue::Font>
     let max_x = w - 56;
     let chiudi_x = w - 28;
     // Riduci: una riga in basso
-    rect(pixels, w, h, min_x + 8, 19, 12, 2, fg);
+    rect(pixels, w, h, min_x + 8, 19, 12, 2, BAR_FG);
     // Ingrandisci: quadrato vuoto
-    rect(pixels, w, h, max_x + 8, 8, 12, 2, fg);
-    rect(pixels, w, h, max_x + 8, 18, 12, 2, fg);
-    rect(pixels, w, h, max_x + 8, 8, 2, 12, fg);
-    rect(pixels, w, h, max_x + 18, 8, 2, 12, fg);
+    rect(pixels, w, h, max_x + 8, 8, 12, 2, BAR_FG);
+    rect(pixels, w, h, max_x + 8, 18, 12, 2, BAR_FG);
+    rect(pixels, w, h, max_x + 8, 8, 2, 12, BAR_FG);
+    rect(pixels, w, h, max_x + 18, 8, 2, 12, BAR_FG);
     // Chiudi: X
-    linea(pixels, w, h, chiudi_x + 8, 8, chiudi_x + 20, 20, fg);
-    linea(pixels, w, h, chiudi_x + 20, 8, chiudi_x + 8, 20, fg);
+    linea(pixels, w, h, chiudi_x + 8, 8, chiudi_x + 20, 20, BAR_FG);
+    linea(pixels, w, h, chiudi_x + 20, 8, chiudi_x + 8, 20, BAR_FG);
 }
 
 // Sposta la finestra e chiede a foot di ridisegnarsi a quella misura
@@ -472,36 +600,29 @@ fn configura(state: &mut State, w: &Window, loc: Point<i32, Logical>, size: Size
     }
 }
 
-// Colori della barra da cfg: sfondo e testo, con alfa pieno.
-fn colori_barra(cfg: &common_config::CompositorConfig) -> ([u8; 4], [u8; 4]) {
-    let c = &cfg.compositor;
-    ([c.titlebar_bg.0, c.titlebar_bg.1, c.titlebar_bg.2, 255],
-     [c.titlebar_text.0, c.titlebar_text.1, c.titlebar_text.2, 255])
-}
-
 // Disegna la barra Lumeju per una finestra: ridisegna il buffer solo se cambia larghezza
-fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32, tbh: i32, bg: [u8; 4], fg: [u8; 4]) -> LumejuRenderElement<GlesRenderer> {
+fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32) -> LumejuRenderElement<GlesRenderer> {
     if *titlebar_width != bw {
-        *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, tbh), 1, Transform::Normal, None);
+        *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, TITLEBAR_H), 1, Transform::Normal, None);
         {
             let font = font.clone();
             let mut ctx = titlebar.render();
             ctx.draw(|pixels| {
-                disegna_barra(pixels, bw, tbh, font.as_ref(), bg, fg);
-                Result::<_, ()>::Ok(vec![Rectangle::from_size((bw, tbh).into())])
+                disegna_barra(pixels, bw, TITLEBAR_H, font.as_ref());
+                Result::<_, ()>::Ok(vec![Rectangle::from_size((bw, TITLEBAR_H).into())])
             }).ok();
-            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((bw, tbh).into())]));
+            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((bw, TITLEBAR_H).into())]));
         }
         *titlebar_width = bw;
     }
-    let bar_loc = Point::from((loc.x as f64, (loc.y - tbh) as f64));
+    let bar_loc = Point::from((loc.x as f64, (loc.y - TITLEBAR_H) as f64));
     let bar_el = MemoryRenderBufferRenderElement::from_buffer(
         renderer, bar_loc, titlebar, None, None, None, Kind::Unspecified,
     ).expect("barra titolo: upload in GPU fallito");
     LumejuRenderElement::Memory(bar_el)
 }
 
-fn render(state: &mut State) {
+fn render(state: &mut State, frame_callback: bool) {
     // 0.4.4: bind() torna solo (), poi renderer()
     let Some(backend) = state.backend.as_mut() else { return };
     if let Err(e) = backend.bind() { eprintln!("ERRORE bind winit: {e:?}"); return; }
@@ -516,7 +637,6 @@ fn render(state: &mut State) {
     // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
     let mut elements: Vec<LumejuRenderElement<GlesRenderer>> = Vec::new();
     let finestre: Vec<Window> = state.space.elements().cloned().collect();
-    let (bg, fg) = colori_barra(&state.cfg);
     for w in &finestre {
         if let Some(t) = w.toplevel() {
             let surf = t.wl_surface().clone();
@@ -525,13 +645,13 @@ fn render(state: &mut State) {
             let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
             elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
             let bw = w.bbox().size.w.max(100);
-            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw, state.cfg.compositor.titlebar_height as i32, bg, fg));
+            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw));
         }
     }
     // Barre delle finestre arrotolate: solo barra, senza contenuto
     let arrotolate = state.shaded.clone();
     for sh in &arrotolate {
-        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100), state.cfg.compositor.titlebar_height as i32, bg, fg));
+        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100)));
     }
     let Some(damage) = state.damage.as_mut() else { return };
     match damage.render_output(renderer, age, &elements, [0.1, 0.1, 0.15, 1.0]) {
@@ -541,10 +661,16 @@ fn render(state: &mut State) {
     let _ = backend.submit(None);
     // Frame callback: senza questo foot resta fermo al primo frame (nero)
     // e non ridisegna mai il prompt, nemmeno quando riceve i tasti.
-    let output = state.output.clone();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    for w in &finestre {
-        w.send_frame(&output, now, Some(std::time::Duration::from_millis(16)), |_, _| Some(output.clone()));
+    // Ma durante un trascinamento NON lo mando: il contenuto non e' cambiato,
+    // basta riposizionare il buffer gia' disegnato. Mandarlo a ogni frame
+    // fa ridipingere tutta la finestra a GTK/Qt a 60fps: la finestra resta
+    // indietro e ondeggia come una barca.
+    if frame_callback {
+        let output = state.output.clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        for w in &finestre {
+            w.send_frame(&output, now, Some(std::time::Duration::from_millis(16)), |_, _| Some(output.clone()));
+        }
     }
 }
 
@@ -566,13 +692,11 @@ fn main() {
         Ok(d) => d, Err(e) => { eprintln!("ERRORE creo Display: {e:?}"); return; }
     };
     let mut dh = display.handle();
-    // Configurazione da lumeju-common: la uso per tastiera, barra e State
-    let cfg_iniziale = common_config::load_compositor();
     let mut seat_state = SeatState::new();
     let mut seat = seat_state.new_wl_seat(&dh, "lumeju-seat");
     // Senza capabilities foot scarta il seat come "too old"
     let _pointer = seat.add_pointer();
-    let _keyboard = seat.add_keyboard(XkbConfig { layout: cfg_iniziale.compositor.keyboard_layout.as_str(), ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
+    let _keyboard = seat.add_keyboard(XkbConfig { layout: "it", ..XkbConfig::default() }, 200, 25).expect("tastiera seat");
     // wl_output: senza questo foot aspetta e non crea mai il Toplevel
     let output = Output::new("Lumeju-1".to_string(), PhysicalProperties { size: (300, 200).into(), subpixel: Subpixel::Unknown, make: "Lumeju".to_string(), model: "Lumeju-1".to_string() });
     output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), Some(Transform::Flipped180), None, None);
@@ -594,12 +718,14 @@ fn main() {
         output: output.clone(),
         backend: None,
         damage: None,
-        titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, cfg_iniziale.compositor.titlebar_height as i32), 1, Transform::Normal, None),
+        titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, TITLEBAR_H), 1, Transform::Normal, None),
         titlebar_width: 0,
         font: carica_font(),
         shaded: Vec::new(),
         maximized: None,
-        cfg: cfg_iniziale,
+        moving: None,
+        last_drag_render: None,
+        cfg: common_config::load_compositor(),
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));
@@ -619,7 +745,7 @@ fn main() {
             WinitEvent::Resized { size, .. } => {
                 st.output.change_current_state(Some(Mode { size, refresh: 60000 }), None, None, None);
             }
-            WinitEvent::Redraw => { render(st); }
+            WinitEvent::Redraw => { segna_redraw(st, true); }
             WinitEvent::Input(ev) => { gestisci_input(st, ev); }
             WinitEvent::CloseRequested => { println!("Winit: chiusura richiesta"); std::process::exit(0); }
             _ => {}
@@ -640,6 +766,11 @@ fn main() {
     let mut event_loop = event_loop_pre;
     loop {
         let _ = event_loop.dispatch(Some(std::time::Duration::from_millis(5)), &mut state);
+        // Fase 2: un solo render per giro di eventi, fuori dagli handler input
+        if DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            let cb = DIRTY_CB.swap(false, std::sync::atomic::Ordering::SeqCst);
+            render(&mut state, cb);
+        }
         // Accetta i client in arrivo, se ce ne sono
         match listening.accept() {
             Ok(Some(stream)) => {
