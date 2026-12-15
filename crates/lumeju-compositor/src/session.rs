@@ -23,6 +23,7 @@ use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface}
 use smithay::backend::renderer::damage::Error as OutputDamageTrackerError;
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::Kind;
+use smithay::desktop::utils::send_frames_surface_tree;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::multigpu::{gbm::GbmGlesBackend, GpuManager, MultiRenderer};
 use smithay::backend::renderer::Color32F;
@@ -518,6 +519,7 @@ fn render_drm(state: &mut State, node: DrmNode, crtc: Option<crtc::Handle>) {
 /// render esplicito il cursore resta fermo, perche' in DRM non c'e' un loop
 /// continuo e render() in main.rs e' solo Winit.
 pub fn ridisegna(state: &mut State) {
+    crate::pulisci_popup(state);
     let coppie: Vec<(DrmNode, crtc::Handle)> = {
         let Some(drm) = state.drm.as_ref() else { return };
         drm.devices
@@ -557,6 +559,7 @@ fn render_superficie(state: &mut State, node: DrmNode, crtc: crtc::Handle) {
         &state.font,
         &mut renderer,
         &state.shaded,
+        &state.popup_list,
     );
     // Cursore disegnato da noi: in DRM nessuno lo disegna
     let loc = state
@@ -619,6 +622,17 @@ fn render_superficie(state: &mut State, node: DrmNode, crtc: crtc::Handle) {
             .unwrap_or_default();
         for w in state.space.elements() {
             w.send_frame(
+                &output,
+                now,
+                Some(Duration::from_millis(16)),
+                |_, _| Some(output.clone()),
+            );
+        }
+        // Frame callback anche ai menu: Qt non disegna il menu finche' non
+        // riceve il primo frame callback. GTK disegna anche senza, Qt no.
+        for (popup, _) in &state.popup_list {
+            send_frames_surface_tree(
+                popup.wl_surface(),
                 &output,
                 now,
                 Some(Duration::from_millis(16)),

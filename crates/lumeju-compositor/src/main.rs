@@ -2,6 +2,7 @@
 // La ListeningSocketSource di Smithay non passa il DisplayHandle, quindi faccio accept io.
 mod config;
 mod decorations;
+mod session;
 
 use lumeju_common::config as common_config;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
@@ -29,17 +30,18 @@ use smithay::delegate_shm;
 use smithay::delegate_seat;
 use smithay::delegate_xdg_decoration;
 use smithay::utils::Serial;
+use smithay::desktop::utils::send_frames_surface_tree;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::Client;
 use smithay::backend::renderer::{gles::GlesRenderer, Bind, Frame, Renderer, damage::OutputDamageTracker};
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend, WinitInput};
-use smithay::backend::input::{InputEvent, KeyboardKeyEvent, PointerButtonEvent, ButtonState, Event, AbsolutePositionEvent};
+use smithay::backend::input::{InputEvent, InputBackend, KeyboardKeyEvent, PointerButtonEvent, PointerMotionEvent, ButtonState, Event, AbsolutePositionEvent, PointerAxisEvent, Axis};
 use smithay::input::keyboard::FilterResult;
 use smithay::utils::SERIAL_COUNTER;
 use smithay::desktop::WindowSurfaceType;
-use smithay::desktop::{Space, Window, LayerSurface};
+use smithay::desktop::{Space, Window, LayerSurface, PopupManager, PopupKind, find_popup_root_surface, get_popup_toplevel_coords, PopupKeyboardGrab, PopupPointerGrab};
 use smithay::backend::renderer::element::surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement};
 use smithay::backend::renderer::{ImportAll, ImportMem};
 use smithay::backend::renderer::element::{render_elements, memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement}};
@@ -58,6 +60,21 @@ render_elements! {
     pub LumejuRenderElement<R> where R: ImportAll + ImportMem;
     Window = WaylandSurfaceRenderElement<R>,
     Memory = MemoryRenderBufferRenderElement<R>,
+}
+
+// Debug per gli elementi: lo vuole DrmOutputManager::initialize_output
+impl<R> std::fmt::Debug for LumejuRenderElement<R>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Window(a) => f.debug_tuple("Window").field(a).finish(),
+            Self::Memory(a) => f.debug_tuple("Memory").field(a).finish(),
+            Self::_GenericCatcher(a) => f.debug_tuple("_GenericCatcher").field(a).finish(),
+        }
+    }
 }
 
 // Decorazione Lumeju: barra titolo 28px sopra la finestra, X di 28px a destra.
@@ -99,6 +116,9 @@ struct State {
     compositor: CompositorState,
     compositor_client_state: CompositorClientState,
     xdg_shell: XdgShellState,
+    popups: PopupManager,
+    // Geometria salvata da me: pending/coords di Smithay al render tornano (0,0)
+    popup_list: Vec<(PopupSurface, Rectangle<i32, Logical>)>,
     decoration: XdgDecorationState,
     shm: ShmState,
     seat_state: SeatState<Self>,
@@ -106,6 +126,8 @@ struct State {
     data_device_state: DataDeviceState,
     output: Output,
     backend: Option<WinitGraphicsBackend<GlesRenderer>>,
+    drm: Option<session::DrmBackend>,
+    cursor: MemoryRenderBuffer,
     damage: Option<OutputDamageTracker>,
     // Barra titolo disegnata in pixel: la ridisegno solo quando cambia la larghezza.
     titlebar: MemoryRenderBuffer,
@@ -120,6 +142,9 @@ struct State {
     moving: Option<MovingWindow>,
     // Ultimo ridisegno durante un trascinamento: per non inseguire ogni evento del mouse
     last_drag_render: Option<std::time::Instant>,
+    // Ultimo clic sulla barra: per il doppio clic ingrandisci/ripristina
+    last_title_click: Option<(Window, std::time::Instant, Point<f64, Logical>)>,
+
     // Configurazione da lumeju-common (predefiniti + .conf)
     cfg: common_config::CompositorConfig,
 }
@@ -133,6 +158,32 @@ impl CompositorHandler for State {
         // Senza questo view() resta None e render_elements_from_surface_tree torna 0:
         // importa il buffer e aggiorna RendererSurfaceState
         on_commit_buffer_handler::<State>(surface);
+        // Popup: senza questo il menu non riceve mai il configure e resta vuoto
+        self.popups.commit(surface);
+        // DEBUG popup: il menu ha committato? con che geometria?
+        if let Some(PopupKind::Xdg(x)) = self.popups.find_popup(surface) {
+            // Configure iniziale DOPO il primo commit, come Kaze.
+            // In new_popup il pending non e' ancora applicato e Qt
+            // riceveva il configure troppo presto e non disegnava mai.
+            if !x.is_initial_configure_sent() {
+                match x.send_configure() {
+                    Ok(serial) => println!("POPUP configure iniziale mandato serial={:?}", serial),
+                    Err(e) => println!("POPUP configure ERRORE: {:?}", e),
+                }
+            }
+            let g = x.with_pending_state(|s| s.geometry);
+            println!("POPUP commit geo={:?} lista={}", g, self.popup_list.len());
+            // Aggiorno la cache: il reposition cambia la geometria.
+            // Solo se non vuota: se il pending fosse stato consumato,
+            // non sovrascrivo la cache buona con (0,0).
+            if g.size.w > 0 && g.size.h > 0 {
+                for (p, cached) in &mut self.popup_list {
+                    if p.wl_surface() == surface {
+                        *cached = g;
+                    }
+                }
+            }
+        }
         // foot ha disegnato: trova la sua Window e chiedi il redraw, solo lei
         for w in self.space.elements().cloned().collect::<Vec<_>>() {
             if w.toplevel().map(|t| t.wl_surface() == surface).unwrap_or(false) {
@@ -157,11 +208,47 @@ impl XdgShellHandler for State {
         seat.get_keyboard().unwrap().set_focus(self, Some(surface), 0.into());
         let _ = window.toplevel().unwrap().send_configure();
     }
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) { println!("POPUP nuovo"); }
-    fn reposition_request(&mut self, _surface: PopupSurface, _positioner: PositionerState, _token: u32) {}
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        unconstrain_popup(&self.space, &self.output, &surface);
+        // Geometria dopo unconstrain: me la salvo, al render pending torna (0,0)
+        let g = surface.with_pending_state(|s| s.geometry);
+        println!("POPUP nuovo geo={:?}", g);
+        let _ = self.popups.track_popup(PopupKind::Xdg(surface.clone()));
+        // 0.4: PopupManager non si puo' iterare, la lista la tengo io
+        self.popup_list.push((surface.clone(), g));
+        // Configure iniziale: NON qui, la mando nel commit handler dopo
+        // popups.commit (come Kaze). Qui Qt la riceve troppo presto
+        // e non disegna mai il menu.
+    }
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+        // Qt manda `reposition` appena crea il menu e aspetta `repositioned`
+        // prima di disegnare: senza, il menu resta invisibile.
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        // Il client ha chiesto di riposizionare il menu: ricalcola dentro l'output
+        unconstrain_popup(&self.space, &self.output, &surface);
+        let _ = surface.send_repositioned(token);
+        let _ = surface.send_configure();
+    }
     fn move_request(&mut self, _surface: ToplevelSurface, _seat: WlSeat, _serial: Serial) {}
     fn resize_request(&mut self, _surface: ToplevelSurface, _seat: WlSeat, _serial: Serial, _edges: ResizeEdge) {}
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    fn grab(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
+        // Grab del menu: tastiera e puntatore vanno al menu, il clic fuori lo chiude.
+        // In 0.4 grab() riceve WlSeat, lo converto in Seat.
+        let Some(seat) = Seat::from_resource(&seat) else { return };
+        let popup = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&popup) else { return };
+        let Ok(grab) = self.popups.grab_popup(root, popup, &seat, serial) else { return };
+        // 0.4: set_grab torna (), non Result: lo chiamo e basta
+        if let Some(kb) = seat.get_keyboard() {
+            kb.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        }
+        if let Some(pointer) = seat.get_pointer() {
+            pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        }
+    }
 }
 
 // Decorazioni lato server: Lumeju disegna la barra, foot toglie la sua.
@@ -254,7 +341,41 @@ fn prende_lock(path: &str) -> Result<std::fs::File, String> {
 }
 
 // Superficie sotto il cursore: (surface, origine della surface nello spazio globale)
+// Il menu deve restare dentro l'output: se il clic e' vicino al bordo,
+// il positioner lo farebbe uscire e il menu resterebbe tagliato.
+fn unconstrain_popup(space: &Space<Window>, output: &Output, popup: &PopupSurface) {
+    let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else { return };
+    let Some(window) = space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false)) else { return };
+    let Some(window_geo) = space.element_geometry(window) else { return };
+    let Some(output_geo) = space.output_geometry(output) else { return };
+    let mut target = output_geo;
+    target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+    target.loc -= window_geo.loc;
+    popup.with_pending_state(|state| {
+        state.geometry = state.positioner.get_unconstrained_geometry(target);
+    });
+}
+
 fn superficie_sotto(state: &State, loc: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    // Popup sopra tutto: se il puntatore e' sul menu, il focus va al menu,
+    // non alla finestra sotto. Senza questo i clic sul menu finiscono a foot.
+    for (popup, geo) in state.popup_list.iter().cloned() {
+        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else { continue };
+        let Some(window) = state.space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false)) else { continue };
+        let loc_l = state.space.element_location(window).unwrap_or((100, 100).into());
+        // Geometria dalla mia cache, non da get_popup_toplevel_coords (torna 0,0)
+        let popup_loc = (loc_l + geo.loc).to_f64();
+        let size = geo.size.to_f64();
+        // 0.4.4: to_i32_round() e' generico, il compilatore non inferisce i32:
+        // converto a mano con round() as i32
+        let popup_i = Point::<i32, Logical>::from((popup_loc.x.round() as i32, popup_loc.y.round() as i32));
+        let size_i = Size::<i32, Logical>::from((size.w.round() as i32, size.h.round() as i32));
+        let loc_i = Point::<i32, Logical>::from((loc.x.round() as i32, loc.y.round() as i32));
+        let rect = Rectangle::new(popup_i, size_i);
+        if rect.contains(loc_i) {
+            return Some((popup.wl_surface().clone(), popup_loc));
+        }
+    }
     state.space.element_under(loc).and_then(|(window, window_loc)| {
         window.surface_under(loc - window_loc.to_f64(), WindowSurfaceType::ALL)
             .map(|(surface, surface_loc)| (surface, (window_loc + surface_loc).to_f64()))
@@ -331,28 +452,111 @@ fn segna_redraw(_state: &mut State, frame_callback: bool) {
 }
 
 // Eventi da winit (finestra Labwc) -> seat Lumeju -> client foot
-fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
+// Movimento del mouse (assoluto): trascinamento o focus. La usano sia winit
+// (PointerMotionAbsolute) sia libinput (PointerMotion relativo: la posizione
+// assoluta la calcola chi chiama, da current_location + delta).
+fn moto_pointer(state: &mut State, loc: Point<f64, Logical>, time: u32) {
+
+    let serial = SERIAL_COUNTER.next_serial();
+    // Trascinamento: la posizione segue ogni evento del mouse, ma il ridisegno
+    // al massimo ogni 16ms: in VM ogni render e' lento, inseguire ogni evento
+    // fa restare indietro e la finestra salta a scatti.
+    // position() e in Raw, il compositor ragiona in Logical (scala 1:1 qui)
+    let focus = superficie_sotto(state, loc);
+    if let Some(pointer) = state.seat.get_pointer() {
+        let motion = MotionEvent { location: loc, serial, time };
+        pointer.motion(state, focus, &motion);
+        pointer.frame(state);
+        // Moto = cursore: senza un render esplicito il cursore resta fermo
+        // (in DRM render() e' solo Winit). Throttle a 16ms come il drag.
+        {
+            let now = std::time::Instant::now();
+            let pronto = state.last_drag_render.map(|t| now.duration_since(t).as_millis() >= 16).unwrap_or(true);
+            if pronto && state.drm.is_some() {
+                state.last_drag_render = Some(now);
+                crate::session::ridisegna(state);
+            }
+        }
+    }
+}
+
+// Coordinate assolute: sotto Winit position() e' gia' in pixel, sotto libinput
+// e' in Raw del tablet (VirtualBox: 0..65535). Se il valore supera l'output,
+// e' Raw e va scalato; altrimenti e' gia' in pixel e non si tocca.
+fn assoluto_a_logico(state: &State, raw: (f64, f64)) -> Point<f64, Logical> {
+    let (rx, ry) = raw;
+    let mut loc: Point<f64, Logical> = Point::from((rx, ry));
+    if let Some(geom) = state.space.output_geometry(&state.output) {
+        let g = geom.to_f64();
+        if rx > g.size.w || ry > g.size.h {
+            const ABS_MAX: f64 = 65535.0;
+            loc.x = rx * g.size.w / ABS_MAX;
+            loc.y = ry * g.size.h / ABS_MAX;
+        }
+        loc.x = loc.x.clamp(g.loc.x, g.loc.x + g.size.w);
+        loc.y = loc.y.clamp(g.loc.y, g.loc.y + g.size.h);
+    }
+    loc
+}
+
+fn gestisci_input<B: InputBackend>(state: &mut State, ev: InputEvent<B>) {
     match ev {
         InputEvent::Keyboard { event } => {
             let serial = SERIAL_COUNTER.next_serial();
             if let Some(kb) = state.seat.get_keyboard() {
-                kb.input(state, event.key_code(), event.state(), serial, event.time() as u32, |_, _, _| FilterResult::<()>::Forward);
+                kb.input(state, event.key_code(), event.state(), serial, event.time_msec(), |_, _, _| FilterResult::<()>::Forward);
             }
         }
+        InputEvent::PointerMotion { event } => {
+            {
+            }
+            // libinput: movimento relativo, accumulo sulla posizione corrente
+            let delta = event.delta();
+            let cur = state.seat.get_pointer().map(|p| p.current_location()).unwrap_or((0.0, 0.0).into());
+            let mut loc = cur + delta;
+            let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((1920, 1080).into());
+            loc.x = loc.x.clamp(0.0, (out.w - 1).max(0) as f64);
+            loc.y = loc.y.clamp(0.0, (out.h - 1).max(0) as f64);
+            moto_pointer(state, loc, event.time_msec());
+        }
         InputEvent::PointerMotionAbsolute { event } => {
-            let serial = SERIAL_COUNTER.next_serial();
-            // Trascinamento: la posizione segue ogni evento del mouse, ma il ridisegno
-            // al massimo ogni 16ms: in VM ogni render e' lento, inseguire ogni evento
-            // fa restare indietro e la finestra salta a scatti.
-            // position() e in Raw, il compositor ragiona in Logical (scala 1:1 qui)
-            let loc: Point<f64, Logical> = Point::from((event.position().x, event.position().y));
-            let focus = superficie_sotto(state, loc);
+            {
+            }
+            let loc = assoluto_a_logico(state, (event.position().x, event.position().y));
+            moto_pointer(state, loc, event.time_msec());
+        }
+        InputEvent::PointerAxis { event } => {
+            // Rotella / scorrimento: prima non veniva inoltrata affatto.
+            // Un AxisFrame raggruppa orizzontale + verticale in un'unica azione.
+            // amount() = continuo (touchpad), amount_v120() = scatti rotella (120 = 1 clic).
+            let mut frame = AxisFrame::new(event.time_msec())
+                .source(event.source())
+                .relative_direction(Axis::Horizontal, event.relative_direction(Axis::Horizontal))
+                .relative_direction(Axis::Vertical, event.relative_direction(Axis::Vertical));
+            if let Some(a) = event.amount(Axis::Horizontal) {
+                frame = frame.value(Axis::Horizontal, a);
+            }
+            if let Some(a) = event.amount(Axis::Vertical) {
+                frame = frame.value(Axis::Vertical, a);
+            }
+            if let Some(a) = event.amount_v120(Axis::Horizontal) {
+                frame = frame.v120(Axis::Horizontal, a as i32);
+            }
+            if let Some(a) = event.amount_v120(Axis::Vertical) {
+                frame = frame.v120(Axis::Vertical, a as i32);
+            }
             if let Some(pointer) = state.seat.get_pointer() {
-                let motion = MotionEvent { location: loc, serial, time: event.time() as u32 };
-                pointer.motion(state, focus, &motion);
+                pointer.axis(state, frame);
+                pointer.frame(state);
             }
         }
         InputEvent::PointerButton { event } => {
+            {
+                let loc_dbg = state.seat.get_pointer().map(|p| p.current_location()).unwrap_or((0.0, 0.0).into());
+                eprintln!("CLIC: {:?} btn={} t={} loc={:?}", event.state(), event.button_code(), event.time(), loc_dbg);
+            }
+            {
+            }
             let serial = SERIAL_COUNTER.next_serial();
             // Click-to-focus: la tastiera va alla superficie sotto il cursore
             if event.state() == ButtonState::Pressed {
@@ -372,6 +576,10 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                     for sh in state.shaded.clone() {
                         barre.push((sh.window, sh.loc, sh.size.w.max(100), true));
                     }
+                    let e_sinistro = event.button_code() == 0x110; // BTN_LEFT
+                    // Solo il sinistro usa la barra (chiudi/ingrandisci/riduci/trascina):
+                    // centrale e destro passano al client, senza trascinare o premere bottoni.
+                    if !e_sinistro { barre.clear(); }
                     let mut gestito = false;
                     // Clic su una barra: prima porta in primo piano la finestra piu' in alto
                     // sotto il cursore, altrimenti il clic sembra non fare niente.
@@ -418,7 +626,47 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                             // (mai su una finestra ingrandita: quella sta a tutto schermo,
                             // mai subito dopo un trascinamento attaccato: quel clic serve a fermarlo)
                             let e_massimizzata = state.maximized.as_ref().map(|m| m.window == w).unwrap_or(false);
-                            if !e_massimizzata {
+                                                        // Doppio clic sulla barra (non arrotolata): ingrandisci / ripristina,
+                            // senza iniziare il trascinamento. Stesso toggle del bottone ingrandisci.
+                            if !arrotolata {
+                                let ora = std::time::Instant::now();
+                                let doppio = match &state.last_title_click {
+                                    Some((w0, t0, p0)) => {
+                                        w0 == &w
+                                            && ora.duration_since(*t0).as_millis() < 400
+                                            && (p0.x - loc.x).abs() < 5.0
+                                            && (p0.y - loc.y).abs() < 5.0
+                                    }
+                                    None => false,
+                                };
+                                if doppio {
+                                    state.last_title_click = None;
+                                    if let Some(m) = state.maximized.clone() {
+                                        if m.window == w {
+                                            configura(state, &w, m.loc, m.size);
+                                            state.maximized = None;
+                                        } else {
+                                            configura(state, &m.window, m.loc, m.size);
+                                            let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
+                                            let size0 = w.bbox().size;
+                                            state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
+                                            let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
+                                            configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                                        }
+                                    } else {
+                                        let loc0 = state.space.element_location(&w).unwrap_or((100, 100).into());
+                                        let size0 = w.bbox().size;
+                                        state.maximized = Some(MaximizedWindow { window: w.clone(), loc: loc0, size: size0 });
+                                        let out = state.space.output_geometry(&state.output).map(|r| r.size).unwrap_or((800, 600).into());
+                                        configura(state, &w, (0, TITLEBAR_H).into(), Size::from((out.w, (out.h - TITLEBAR_H).max(100))));
+                                    }
+                                    gestito = true;
+                                    break;
+                                } else {
+                                    state.last_title_click = Some((w.clone(), ora, loc));
+                                }
+                            }
+if !e_massimizzata {
                                 // Grab del puntatore: da ora il rilascio arriva anche se il mouse
                                 // esce dalla finestra, e il trascinamento non resta piu' attaccato.
                                 if let Some(pointer) = state.seat.get_pointer() {
@@ -482,7 +730,7 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
                     }
                 }
             }
-            if event.state() == ButtonState::Released {
+            if event.state() == ButtonState::Released && event.button_code() == 0x110 {
                 // Fine trascinamento: un ultimo render alla posizione finale,
                 // perche' l'ultimo movimento potrebbe essere stato saltato dal throttle
                 if state.moving.take().is_some() {
@@ -491,8 +739,10 @@ fn gestisci_input(state: &mut State, ev: InputEvent<WinitInput>) {
             }
             if let Some(pointer) = state.seat.get_pointer() {
                 // ButtonEvent vuole il codice evdev u32, non l'enum MouseButton
-                let btn = ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time() as u32 };
+                let btn = ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time_msec() };
+                println!("INOLTRO: btn={} stato={:?}", btn.button, btn.state);
                 pointer.button(state, &btn);
+                pointer.frame(state);
             }
         }
         _ => {}
@@ -601,7 +851,11 @@ fn configura(state: &mut State, w: &Window, loc: Point<i32, Logical>, size: Size
 }
 
 // Disegna la barra Lumeju per una finestra: ridisegna il buffer solo se cambia larghezza
-fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut GlesRenderer, loc: Point<i32, Logical>, bw: i32) -> LumejuRenderElement<GlesRenderer> {
+fn barra_element<R>(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut R, loc: Point<i32, Logical>, bw: i32) -> LumejuRenderElement<R>
+where
+    R: Renderer + ImportAll + ImportMem,
+    <R as Renderer>::TextureId: Send + Clone + 'static,
+{
     if *titlebar_width != bw {
         *titlebar = MemoryRenderBuffer::new(Fourcc::Argb8888, (bw, TITLEBAR_H), 1, Transform::Normal, None);
         {
@@ -622,7 +876,68 @@ fn barra_element(titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, fo
     LumejuRenderElement::Memory(bar_el)
 }
 
+// Elementi da disegnare: finestre + barre Lumeju. La usano sia winit sia DRM.
+// Prende i pezzi, non &mut State intero: in DRM il renderer prende in prestito
+// state.drm, e gli altri campi devono restare liberi.
+fn elementi<R>(space: &Space<Window>, titlebar: &mut MemoryRenderBuffer, titlebar_width: &mut i32, font: &Option<fontdue::Font>, renderer: &mut R, shaded: &[ShadedWindow], popup_list: &[(PopupSurface, Rectangle<i32, Logical>)]) -> Vec<LumejuRenderElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    <R as Renderer>::TextureId: Send + Clone + 'static,
+{
+    let mut elements: Vec<LumejuRenderElement<R>> = Vec::new();
+// Popup (menu tasto destro) sopra TUTTO, finestre e barre comprese
+for (popup, geo) in popup_list.iter().cloned() {
+    let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else { continue };
+    let Some(window) = space.elements().find(|w| w.toplevel().map(|t| t.wl_surface() == &root).unwrap_or(false)) else { println!("POPUP render: finestra padre non trovata"); continue };
+    let loc_l = space.element_location(window).unwrap_or((100, 100).into());
+    // Geometria dalla mia cache, non da get_popup_toplevel_coords (torna 0,0)
+    let popup_loc = loc_l + geo.loc;
+    let surf = popup.wl_surface().clone();
+    let loc_p = Point::from((popup_loc.x, popup_loc.y));
+    let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
+    // DEBUG popup: il menu produce elementi? e dove? (inonda il log finche' il menu e' aperto: prendi le prime righe)
+    println!("POPUP render loc={:?} n={} geo={:?}", loc_p, tree.len(), geo);
+    elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
+}
+let finestre: Vec<Window> = space.elements().cloned().collect();
+for w in &finestre {
+    if let Some(t) = w.toplevel() {
+        let surf = t.wl_surface().clone();
+        let loc_l = space.element_location(w).unwrap_or((100, 100).into());
+        let loc_p = Point::from((loc_l.x, loc_l.y));
+        let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
+        elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
+        let bw = w.bbox().size.w.max(100);
+        elements.push(barra_element(&mut *titlebar, &mut *titlebar_width, &*font, renderer, loc_l, bw));
+    }
+}
+// Barre delle finestre arrotolate: solo barra, senza contenuto
+for sh in shaded {
+    elements.push(barra_element(&mut *titlebar, &mut *titlebar_width, &*font, renderer, sh.loc, sh.size.w.max(100)));
+}
+
+    elements
+}
+
+// Popup chiusi: toglierli da PopupManager e dalla nostra lista,
+// altrimenti il menu morto continua a rubare i clic.
+fn pulisci_popup(state: &mut State) {
+    state.popups.cleanup();
+    let prima = state.popup_list.len();
+    let mut vivi = Vec::new();
+    for p in &state.popup_list {
+        if state.popups.find_popup(p.0.wl_surface()).is_some() {
+            vivi.push((p.0.clone(), p.1));
+        }
+    }
+    if vivi.len() != prima {
+        println!("POPUP pulizia: {} -> {}", prima, vivi.len());
+    }
+    state.popup_list = vivi;
+}
+
 fn render(state: &mut State, frame_callback: bool) {
+    pulisci_popup(state);
     // 0.4.4: bind() torna solo (), poi renderer()
     let Some(backend) = state.backend.as_mut() else { return };
     if let Err(e) = backend.bind() { eprintln!("ERRORE bind winit: {e:?}"); return; }
@@ -635,24 +950,8 @@ fn render(state: &mut State, frame_callback: bool) {
     // la Window ha geo 0x0 e Space scarta tutto -> 0 elementi.
     // Render diretto dall'albero: ogni Window -> suo toplevel surface + sottosuperfici.
     // Con Output a Flipped180 il contenuto ora esce dritto, non capovolto.
-    let mut elements: Vec<LumejuRenderElement<GlesRenderer>> = Vec::new();
     let finestre: Vec<Window> = state.space.elements().cloned().collect();
-    for w in &finestre {
-        if let Some(t) = w.toplevel() {
-            let surf = t.wl_surface().clone();
-            let loc_l = state.space.element_location(w).unwrap_or((100, 100).into());
-            let loc_p = Point::from((loc_l.x, loc_l.y));
-            let tree = render_elements_from_surface_tree(renderer, &surf, loc_p, 1.0, 1.0, Kind::Unspecified);
-            elements.extend(tree.into_iter().map(LumejuRenderElement::Window));
-            let bw = w.bbox().size.w.max(100);
-            elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, loc_l, bw));
-        }
-    }
-    // Barre delle finestre arrotolate: solo barra, senza contenuto
-    let arrotolate = state.shaded.clone();
-    for sh in &arrotolate {
-        elements.push(barra_element(&mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, sh.loc, sh.size.w.max(100)));
-    }
+    let elements = elementi(&state.space, &mut state.titlebar, &mut state.titlebar_width, &state.font, renderer, &state.shaded, &state.popup_list);
     let Some(damage) = state.damage.as_mut() else { return };
     match damage.render_output(renderer, age, &elements, [0.1, 0.1, 0.15, 1.0]) {
         Ok(_r) => {}
@@ -670,6 +969,18 @@ fn render(state: &mut State, frame_callback: bool) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         for w in &finestre {
             w.send_frame(&output, now, Some(std::time::Duration::from_millis(16)), |_, _| Some(output.clone()));
+        }
+        // Frame callback anche ai menu: Qt non disegna il menu finche' non
+        // riceve il primo frame callback. GTK disegna anche senza, Qt no.
+        // Non e' un problema di "dietro": con n=0 il menu non esiste proprio.
+        for (popup, _) in &state.popup_list {
+            send_frames_surface_tree(
+                popup.wl_surface(),
+                &output,
+                now,
+                Some(std::time::Duration::from_millis(16)),
+                |_, _| Some(output.clone()),
+            );
         }
     }
 }
@@ -700,7 +1011,8 @@ fn main() {
     // wl_output: senza questo foot aspetta e non crea mai il Toplevel
     let output = Output::new("Lumeju-1".to_string(), PhysicalProperties { size: (300, 200).into(), subpixel: Subpixel::Unknown, make: "Lumeju".to_string(), model: "Lumeju-1".to_string() });
     output.change_current_state(Some(Mode { size: (1920, 1080).into(), refresh: 60000 }), Some(Transform::Flipped180), None, None);
-    let _output_global = output.create_global::<State>(&dh);
+    // Il global wl_output lo crea il backend: winit qui, DRM in session::avvia
+    let _output_global = (!session::richiesta()).then(|| output.create_global::<State>(&dh));
     let mut event_loop_pre: EventLoop<'static, State> = match EventLoop::try_new() {
         Ok(l) => l, Err(e) => { eprintln!("ERRORE event loop: {e:?}"); return; }
     };
@@ -710,6 +1022,8 @@ fn main() {
         compositor: CompositorState::new::<State>(&dh),
         compositor_client_state: CompositorClientState::default(),
         xdg_shell: XdgShellState::new::<State>(&dh),
+        popups: PopupManager::default(),
+        popup_list: Vec::new(),
         decoration: XdgDecorationState::new::<State>(&dh),
         shm: ShmState::new::<State>(&dh, vec![Format::Argb8888, Format::Xrgb8888]),
         seat_state,
@@ -717,6 +1031,8 @@ fn main() {
         data_device_state: DataDeviceState::new::<State>(&dh),
         output: output.clone(),
         backend: None,
+        drm: None,
+        cursor: MemoryRenderBuffer::new(Fourcc::Argb8888, (16, 16), 1, Transform::Normal, None),
         damage: None,
         titlebar: MemoryRenderBuffer::new(Fourcc::Argb8888, (800, TITLEBAR_H), 1, Transform::Normal, None),
         titlebar_width: 0,
@@ -725,11 +1041,20 @@ fn main() {
         maximized: None,
         moving: None,
         last_drag_render: None,
+        last_title_click: None,
         cfg: common_config::load_compositor(),
     };
     // Senza map_output, space_render_elements torna 0 elementi anche se foot e mappato
     state.space.map_output(&output, (0, 0));
 
+    let sessione_reale = session::richiesta();
+    if sessione_reale {
+        println!("Lumeju: sessione DRM (hardware reale)");
+        if let Err(e) = session::avvia(&mut state, &event_loop_pre, &dh) {
+            eprintln!("ERRORE avvio sessione DRM: {e:?}"); return;
+        }
+    }
+    if !sessione_reale {
     // --- Backend video winit 0.4: init() senza argomenti ---
     let (mut backend, winit_loop) = match winit::init::<GlesRenderer>() {
         Ok(b) => b,
@@ -752,6 +1077,7 @@ fn main() {
         }
     }) {
         eprintln!("ERRORE insert_source winit: {e:?}"); return;
+    }
     }
     // ListeningSocket grezzo: lo accetto io nel loop, con il DisplayHandle vero di main
     let listening = match ListeningSocket::bind_auto("wayland", 0..10) {

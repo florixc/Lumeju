@@ -7,5 +7,6 @@ edition = "2021"
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.8"
 smithay = { version = "0.4", features = ["backend_winit", "backend_egl", "renderer_gl", "desktop", "wayland_frontend"] }
+smithay-drm-extras = "0.1"
 fontdue = "0.9"
 lumeju-common = { path = "../lumeju-common" }
