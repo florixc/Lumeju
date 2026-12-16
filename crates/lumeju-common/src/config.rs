@@ -25,6 +25,11 @@ pub fn config_dir() -> PathBuf {
     base.join(DIR_NAME)
 }
 
+/// Percorso del file di config comune: ~/.config/lumeju/lumeju-common.conf
+pub fn config_path() -> PathBuf {
+    config_dir().join(COMMON_CONF)
+}
+
 /// ~/.local/state/lumeju (rispetta XDG_STATE_HOME). Per i file scritti dai programmi.
 pub fn state_dir() -> PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
@@ -842,3 +847,14 @@ mod compositor_config_tests {
         assert_eq!((c.colors.bar_bg.0, c.colors.bar_bg.1, c.colors.bar_bg.2), (0x10, 0x20, 0x30));
     }
 }
+
+pub const DEFAULT_CONFIG: &str = include_str!("default_config.toml");
+
+pub fn ensure_config_exists() -> std::io::Result<bool> {
+    let path = config_path(); // ~/.config/lumeju/lumeju-common.conf
+    if path.exists() { return Ok(false); }
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+    std::fs::write(&path, DEFAULT_CONFIG)?;
+    Ok(true)
+}
+

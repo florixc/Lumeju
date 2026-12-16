@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Lumeju: config labwc per la sessione Lumeju.
+     Sorgente: ~/Lumeju/lumeju/labwc/ — questa patch la copia in ~/.config/lumeju/labwc/.
+     labwc viene avviato con: labwc -C ~/.config/lumeju/labwc
+     Solo le opzioni che lumeju usa; le altre restano ai valori predefiniti. -->
+<labwc_config>
+  <keyboard>
+    <numlock>on</numlock>
+    <default />
+  </keyboard>
+  <theme>
+    <cornerRadius>6</cornerRadius>
+    <dropShadows>yes</dropShadows>
+    <dropShadowsOnTiled>no</dropShadowsOnTiled>
+  </theme>
+</labwc_config>

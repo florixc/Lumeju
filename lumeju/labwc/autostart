@@ -1,0 +1,3 @@
+# Lumeju: i componenti (panel, tray, desktop) li lancia la crate lumeju-start.
+# Qui non serve niente: questa cartella esiste solo per avere un autostart
+# diverso da ~/.config/labwc/autostart (che lancia lxqt-panel e pcmanfm-qt).

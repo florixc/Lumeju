@@ -1,3 +1,6 @@
 /a.out
 /main
 *:*
+target/
+*.bak*
+Patch*.py
