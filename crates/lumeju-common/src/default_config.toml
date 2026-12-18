@@ -122,7 +122,7 @@ fallback = "en" # lingua per i testi mancanti
 command = "lumeju-menu" # alternativa: "fuzzel --config=$HOME/.config/lumeju/fuzzel/fuzzel.ini"
 rescan_secs = 2 # ogni quanti secondi ricontrolla le app (0 = mai)
 [icons]
-theme = "Papirus" # tema freedesktop (hicolor è sempre la riserva)
+theme = "Lumeju-icons" # tema freedesktop (hicolor è sempre la riserva)
 [colors]
 bar_bg = "#131313" # sfondo barra e pannello rapido
 menu_bg = "#1e1e1e" # sfondo menu a comparsa

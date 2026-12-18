@@ -116,7 +116,7 @@ pub struct IconSettings {
 
 impl Default for IconSettings {
     fn default() -> Self {
-        IconSettings { theme: "Papirus".into(), extra_dirs: Vec::new() }
+        IconSettings { theme: "Lumeju-icons".into(), extra_dirs: Vec::new() }
     }
 }
 
