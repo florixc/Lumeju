@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lumeju-common", "crates/lumeju-gfx", "crates/lumeju-panel", "crates/lumeju-confirm", "crates/lumeju-menu", "crates/lumeju-calendar", "crates/lumeju-tray", "crates/lumeju-start", "crates/lumeju-desktop", "crates/lumeju-compositor"]
+members = ["crates/lumeju-common", "crates/lumeju-gfx", "crates/lumeju-panel", "crates/lumeju-confirm", "crates/lumeju-menu", "crates/lumeju-calendar", "crates/lumeju-tray", "crates/lumeju-start", "crates/lumeju-desktop", "crates/lumeju-compositor", "crates/lumeju-canoe-compositor"]
 
 [workspace.package]
 edition = "2021"
