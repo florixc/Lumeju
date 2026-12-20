@@ -1,27 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" version="1.1">
- <rect style="opacity:0.2" width="56" height="50" x="4" y="8" rx="2.8" ry="2.8"/>
- <rect style="fill:#c0bfbc" width="56" height="13" x="4" y="7" rx="2.8" ry="2.8"/>
- <path style="fill:#81d4fa" d="M 4,17 V 54.2 C 4,55.75 5.25,57 6.8,57 H 57.2 C 58.75,57 60,55.75 60,54.2 V 17 Z"/>
- <rect style="opacity:0.1" width="56" height="1" x="4" y="17"/>
- <circle style="opacity:0.2;fill:#ffffff" cx="47" cy="13" r="2"/>
- <circle style="fill:#2e3436" cx="47" cy="12" r="2"/>
- <circle style="opacity:0.2;fill:#ffffff" cx="54" cy="13" r="2"/>
- <circle style="fill:#2e3436" cx="54" cy="12" r="2"/>
- <circle style="opacity:0.2;fill:#ffffff" cx="40" cy="13" r="2"/>
- <circle style="fill:#2e3436" cx="40" cy="12" r="2"/>
- <rect opacity=".2" width="24" height="16" x="20" y="28" rx="1.5" ry="1.5"/>
- <rect style="fill:#253951" width="24" height="4" x="20" y="27" rx="1.5" ry="1.5"/>
- <path style="fill:#ffffff" d="M 20,30 V 41.5 C 20,42.33 20.67,43 21.5,43 H 42.5 C 43.33,43 44,42.33 44,41.5 V 30 Z"/>
- <path style="opacity:0.2;fill:#ffffff" d="M 6.8008,7 C 5.2496,7 4,8.2496 4,9.8008 V 10.801 C 4,9.2496 5.2496,8 6.8008,8 H 57.199 C 58.75,8 60,9.2496 60,10.801 V 9.8008 C 60,8.2496 58.75,7 57.199,7 Z"/>
- <rect style="opacity:0.2" width="6" height="6" x="6" y="46" rx=".75" ry=".75"/>
- <rect style="opacity:0.2" width="6" height="6" x="6" y="22" rx=".75" ry=".75"/>
- <rect style="fill:#ffffff" width="6" height="6" x="6" y="21" rx=".75" ry=".75"/>
- <rect style="opacity:0.2" width="6" height="6" x="6" y="30" rx=".75" ry=".75"/>
- <rect style="fill:#ffffff" width="6" height="6" x="6" y="29" rx=".75" ry=".75"/>
- <rect style="opacity:0.2" width="6" height="6" x="6" y="38" rx=".75" ry=".75"/>
- <rect style="fill:#ffffff" width="6" height="6" x="6" y="37" rx=".75" ry=".75"/>
- <rect style="fill:#ffffff" width="6" height="6" x="6" y="45" rx=".75" ry=".75"/>
- <circle style="opacity:0.2" cx="49" cy="47" r="15"/>
- <circle style="fill:#607d8b" cx="49" cy="46" r="15"/>
- <path style="fill:#ffffff" d="M 52,38 V 46 H 56 L 49,55 42,46 H 46 V 38 Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><g id="lumeju-icona-bg" transform="translate(-2.8444,-4.9778) scale(0.711111)"><ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="56" height="50" x="4" y="8" rx="2.8" ry="2.8" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(96,95,94)" width="56" height="13" x="4" y="7" rx="2.8" ry="2.8" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(68,105,122)" d="M 4,17 V 54.2 C 4,55.75 5.25,57 6.8,57 H 57.2 C 58.75,57 60,55.75 60,54.2 V 17 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.1" width="56" height="1" x="4" y="17" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(128,128,128)" cx="47" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(23,26,27)" cx="47" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(128,128,128)" cx="54" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(23,26,27)" cx="54" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(128,128,128)" cx="40" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(23,26,27)" cx="40" cy="12" r="2" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" opacity=".2" width="24" height="16" x="20" y="28" rx="1.5" ry="1.5" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(19,28,39)" width="24" height="4" x="20" y="27" rx="1.5" ry="1.5" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" d="M 20,30 V 41.5 C 20,42.33 20.67,43 21.5,43 H 42.5 C 43.33,43 44,42.33 44,41.5 V 30 Z" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(128,128,128)" d="M 6.8008,7 C 5.2496,7 4,8.2496 4,9.8008 V 10.801 C 4,9.2496 5.2496,8 6.8008,8 H 57.199 C 58.75,8 60,9.2496 60,10.801 V 9.8008 C 60,8.2496 58.75,7 57.199,7 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="46" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="22" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" width="6" height="6" x="6" y="21" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="30" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" width="6" height="6" x="6" y="29" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="38" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" width="6" height="6" x="6" y="37" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" width="6" height="6" x="6" y="45" rx=".75" ry=".75" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" cx="49" cy="47" r="15" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(49,62,69)" cx="49" cy="46" r="15" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(128,128,128)" d="M 52,38 V 46 H 56 L 49,55 42,46 H 46 V 38 Z" />
+</g><pattern id="cementina" patternUnits="userSpaceOnUse" width="128" height="128" x="0" y="0"><rect x="0" y="0" width="128" height="128" fill="rgb(255,255,255)"/><use href="#lumeju-icona-bg" transform="translate(-21.3333,-14.2222) translate(21.3333,19.5556) scale(1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(21.3333,-14.2222) translate(21.3333,19.5556) scale(1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(64.0000,-14.2222) translate(21.3333,19.5556) scale(-1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(106.6667,-14.2222) translate(21.3333,19.5556) scale(-1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(-21.3333,24.8889) translate(21.3333,19.5556) scale(1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(21.3333,24.8889) translate(21.3333,19.5556) scale(1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(64.0000,24.8889) translate(21.3333,19.5556) scale(-1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(106.6667,24.8889) translate(21.3333,19.5556) scale(-1,1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(-21.3333,64.0000) translate(21.3333,19.5556) scale(1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(21.3333,64.0000) translate(21.3333,19.5556) scale(1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(64.0000,64.0000) translate(21.3333,19.5556) scale(-1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(106.6667,64.0000) translate(21.3333,19.5556) scale(-1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(-21.3333,103.1111) translate(21.3333,19.5556) scale(1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(21.3333,103.1111) translate(21.3333,19.5556) scale(1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(64.0000,103.1111) translate(21.3333,19.5556) scale(-1,-1) translate(-21.3333,-19.5556)"/><use href="#lumeju-icona-bg" transform="translate(106.6667,103.1111) translate(21.3333,19.5556) scale(-1,-1) translate(-21.3333,-19.5556)"/></pattern></defs><defs><clipPath id="tile"><rect x="0" y="0" width="128" height="128" rx="29" ry="29"/></clipPath></defs><g transform="translate(0,0)"><g clip-path="url(#tile)"><rect x="0" y="0" width="128" height="128" fill="url(#cementina)"/><g transform="translate(9.6000,9.6000)"><g transform="translate(-7.2533,-8.1600) scale(1.813333)"><ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="56" height="50" x="4" y="8" rx="2.8" ry="2.8" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="56" height="13" x="4" y="7" rx="2.8" ry="2.8" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" d="M 4,17 V 54.2 C 4,55.75 5.25,57 6.8,57 H 57.2 C 58.75,57 60,55.75 60,54.2 V 17 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.1" width="56" height="1" x="4" y="17" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(255,255,0)" cx="47" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" cx="47" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(255,255,0)" cx="54" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" cx="54" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(255,255,0)" cx="40" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" cx="40" cy="12" r="2" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" opacity=".2" width="24" height="16" x="20" y="28" rx="1.5" ry="1.5" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="24" height="4" x="20" y="27" rx="1.5" ry="1.5" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" d="M 20,30 V 41.5 C 20,42.33 20.67,43 21.5,43 H 42.5 C 43.33,43 44,42.33 44,41.5 V 30 Z" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:rgb(255,255,0)" d="M 6.8008,7 C 5.2496,7 4,8.2496 4,9.8008 V 10.801 C 4,9.2496 5.2496,8 6.8008,8 H 57.199 C 58.75,8 60,9.2496 60,10.801 V 9.8008 C 60,8.2496 58.75,7 57.199,7 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="46" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="22" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="6" height="6" x="6" y="21" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="30" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="6" height="6" x="6" y="29" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="38" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="6" height="6" x="6" y="37" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" width="6" height="6" x="6" y="45" rx=".75" ry=".75" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" cx="49" cy="47" r="15" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" cx="49" cy="46" r="15" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:rgb(255,255,0)" d="M 52,38 V 46 H 56 L 49,55 42,46 H 46 V 38 Z" />
+</g></g><g transform="translate(16.0000,16.0000)"><g transform="translate(-6.4000,-7.2000) scale(1.600000)"><ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="56" height="50" x="4" y="8" rx="2.8" ry="2.8" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#c0bfbc" width="56" height="13" x="4" y="7" rx="2.8" ry="2.8" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#81d4fa" d="M 4,17 V 54.2 C 4,55.75 5.25,57 6.8,57 H 57.2 C 58.75,57 60,55.75 60,54.2 V 17 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.1" width="56" height="1" x="4" y="17" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:#ffffff" cx="47" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#2e3436" cx="47" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:#ffffff" cx="54" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#2e3436" cx="54" cy="12" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:#ffffff" cx="40" cy="13" r="2" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#2e3436" cx="40" cy="12" r="2" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" opacity=".2" width="24" height="16" x="20" y="28" rx="1.5" ry="1.5" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#253951" width="24" height="4" x="20" y="27" rx="1.5" ry="1.5" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" d="M 20,30 V 41.5 C 20,42.33 20.67,43 21.5,43 H 42.5 C 43.33,43 44,42.33 44,41.5 V 30 Z" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2;fill:#ffffff" d="M 6.8008,7 C 5.2496,7 4,8.2496 4,9.8008 V 10.801 C 4,9.2496 5.2496,8 6.8008,8 H 57.199 C 58.75,8 60,9.2496 60,10.801 V 9.8008 C 60,8.2496 58.75,7 57.199,7 Z" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="46" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="22" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" width="6" height="6" x="6" y="21" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="30" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" width="6" height="6" x="6" y="29" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" width="6" height="6" x="6" y="38" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" width="6" height="6" x="6" y="37" rx=".75" ry=".75" />
+ <ns0:rect xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" width="6" height="6" x="6" y="45" rx=".75" ry=".75" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="opacity:0.2" cx="49" cy="47" r="15" />
+ <ns0:circle xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#607d8b" cx="49" cy="46" r="15" />
+ <ns0:path xmlns:ns0="http://www.w3.org/2000/svg" style="fill:#ffffff" d="M 52,38 V 46 H 56 L 49,55 42,46 H 46 V 38 Z" />
+</g></g></g></g><rect x="0" y="0" width="128" height="128" rx="29" ry="29" fill="none" stroke="rgb(0,0,0)" stroke-width="2.560"/></svg>
