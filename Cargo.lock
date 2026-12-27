@@ -1892,6 +1892,7 @@ dependencies = [
  "freetype",
  "futures-channel",
  "futures-util",
+ "lumeju-common",
  "memmap2",
  "nix 0.29.0",
  "regex",

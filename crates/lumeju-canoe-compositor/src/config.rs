@@ -1280,6 +1280,10 @@ pub fn load_config(skip_config: bool) -> Config {
             }
         }
     }
+    // Lumeju common wins over canoe.toml for the settings migrated there.
+    if !skip_config {
+        config.apply_lumeju_common();
+    }
     // Only now that the file and `[env]` had their say: both feed the name.
     config.resolve_installed_xcursor_theme();
 
@@ -1287,6 +1291,26 @@ pub fn load_config(skip_config: bool) -> Config {
 }
 
 impl Config {
+    /// Settings migrated to lumeju-common.conf: [decorations] titlebar colors.
+    fn apply_lumeju_common(&mut self) {
+        fn rgba(c: lumeju_common::palette::Rgb) -> u32 {
+            ((c.0 as u32) << 24) | ((c.1 as u32) << 16) | ((c.2 as u32) << 8) | 0xFF
+        }
+        let d = lumeju_common::config::load_compositor().decorations;
+        if let Some(c) = d.titlebar_bg {
+            self.ui.titlebar_bg_active = rgba(c);
+        }
+        if let Some(c) = d.titlebar_bg_inactive {
+            self.ui.titlebar_bg_inactive = rgba(c);
+        }
+        if let Some(c) = d.titlebar_text {
+            self.ui.titlebar_text_active = rgba(c);
+        }
+        if let Some(c) = d.titlebar_text_inactive {
+            self.ui.titlebar_text_inactive = rgba(c);
+        }
+    }
+
     /// Apply the settings present in a parsed config file.
     fn apply(&mut self, file: FileConfig) {
         if let Some(env) = file.env {

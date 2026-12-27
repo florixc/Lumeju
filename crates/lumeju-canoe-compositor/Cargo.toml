@@ -23,6 +23,7 @@ pre-release-replacements = [
 ]
 
 [dependencies]
+lumeju-common = { path = "../lumeju-common" }
 # The compositor itself
 smithay = { version = "0.7", default-features = false, features = [
     "backend_drm",

@@ -802,6 +802,17 @@ impl Default for CompositorSettings {
 
 /// Configurazione del compositor: sezioni comuni (colori, icone, lingua)
 /// + la sua sezione [compositor].
+/// Sezione [decorations] di lumeju-common.conf: colori della barra titolo.
+/// Option: se una chiave manca, il compositor tiene il suo valore.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DecorationsSettings {
+    pub titlebar_bg: Option<crate::palette::Rgb>,
+    pub titlebar_bg_inactive: Option<crate::palette::Rgb>,
+    pub titlebar_text: Option<crate::palette::Rgb>,
+    pub titlebar_text_inactive: Option<crate::palette::Rgb>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct CompositorConfig {
@@ -809,6 +820,7 @@ pub struct CompositorConfig {
     pub icons: IconSettings,
     pub language: LanguageSettings,
     pub compositor: CompositorSettings,
+    pub decorations: DecorationsSettings,
 }
 
 /// Carica la configurazione del compositor: predefiniti, poi common, poi compositor.
