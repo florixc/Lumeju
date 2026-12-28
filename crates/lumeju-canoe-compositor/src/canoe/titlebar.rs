@@ -379,16 +379,17 @@ fn layout_buttons(
 ) -> TitlebarButtons {
     let size = strip.height;
     let y = strip.y;
+
+    // Right-to-left: close is the rightmost, then maximize, then hide;
+    // hidden buttons let the remaining ones slide right.
+    let mut right_x = strip.right() - size;
     let close = Rect {
-        x: strip.x,
+        x: right_x.max(strip.x),
         y,
         width: size,
         height: size,
     };
-
-    // Right-to-left: maximize is the rightmost (if present), then hide; if
-    // maximize is hidden, the hide button slides into the rightmost slot.
-    let mut right_x = strip.right() - size;
+    right_x -= size + gap;
     let maximize = if show_maximize {
         let r = Rect {
             x: right_x.max(strip.x),
@@ -678,32 +679,8 @@ impl Titlebar {
         if title.height > 0 {
             renderer.fill_rect(title.x, title.y, title.width, title.height, bg_argb);
 
-            let buttons = layout_buttons(title, line, params.show_minimize, params.show_maximize);
-            let button_border = rgba_to_argb(border_colors.outer);
-            let mut divider = |x: i32| {
-                if x >= title.x {
-                    renderer.fill_rect(x, title.y, line, title.height, button_border);
-                }
-            };
-            divider(buttons.close.right());
-            if let Some(hide) = buttons.hide {
-                divider(hide.x - line);
-            }
-            if let Some(maximize) = buttons.maximize {
-                divider(maximize.x - line);
-            }
         }
 
-        let separator = rects.separator;
-        if separator.height > 0 {
-            renderer.fill_rect(
-                separator.x,
-                separator.y,
-                separator.width,
-                separator.height,
-                rgba_to_argb(border_colors.outer),
-            );
-        }
     }
 
     fn ensure_button_cache(&mut self, ui: &UiConfig, size_px: i32, bevel: (i32, i32)) {
