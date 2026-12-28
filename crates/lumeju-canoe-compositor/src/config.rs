@@ -1318,6 +1318,19 @@ impl Config {
         if let Some(c) = d.button_shadow {
             self.ui.button_shadow = rgba(c);
         }
+        if let Some(w) = d.border_width {
+            self.ui.border_width = w;
+        }
+        if let Some(c) = d.border_color_active {
+            self.ui.border_active.outer = rgba(c);
+            self.ui.border_active.inner = rgba(c);
+            self.ui.border_active.mid = self.ui.titlebar_bg_active;
+        }
+        if let Some(c) = d.border_color {
+            self.ui.border_inactive.outer = rgba(c);
+            self.ui.border_inactive.inner = rgba(c);
+            self.ui.border_inactive.mid = self.ui.titlebar_bg_inactive;
+        }
     }
 
     /// Apply the settings present in a parsed config file.
