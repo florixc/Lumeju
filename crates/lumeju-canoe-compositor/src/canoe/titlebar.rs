@@ -34,10 +34,10 @@ const BORDER_OUTER: i32 = 1;
 /// The gap between the minimize and maximize buttons, in logical pixels.
 const BUTTON_GAP: i32 = 1;
 
-const ICON_CLOSE_SVG: &str = include_str!("../../assets/icons/close.svg");
-const ICON_MINIMIZE_SVG: &str = include_str!("../../assets/icons/minimize.svg");
-const ICON_MAXIMIZE_SVG: &str = include_str!("../../assets/icons/maximize.svg");
-const ICON_UNMAXIMIZE_SVG: &str = include_str!("../../assets/icons/unmaximize.svg");
+const ICON_CLOSE_SVG: &str = include_str!("../../assets/icons/close-modern.svg");
+const ICON_MINIMIZE_SVG: &str = include_str!("../../assets/icons/minimize-modern.svg");
+const ICON_MAXIMIZE_SVG: &str = include_str!("../../assets/icons/maximize-modern.svg");
+const ICON_UNMAXIMIZE_SVG: &str = include_str!("../../assets/icons/unmaximize-modern.svg");
 
 struct BaseFrameParams<'a> {
     ui: &'a UiConfig,
