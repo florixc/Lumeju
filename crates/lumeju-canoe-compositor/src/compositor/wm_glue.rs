@@ -1364,6 +1364,7 @@ impl State {
                 // Extract window data before borrowing titlebar
                 let width = w.width;
                 let title = w.title.clone();
+                let app_id = w.app_id.clone();
                 let is_focused = focused_window == Some(window_id);
                 let is_maximized = w.maximized;
                 let show_minimize = w.has_minimize_button();
@@ -1424,6 +1425,7 @@ impl State {
                             frame_style,
                             hovered_button,
                             titlebar_left_down,
+                            app_id.as_deref(),
                             ui,
                         );
                         #[cfg(feature = "debug-logging")]

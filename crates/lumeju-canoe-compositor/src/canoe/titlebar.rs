@@ -65,6 +65,8 @@ struct FramePaint<'a> {
     /// in their place until then.
     icons: Option<&'a IconCache>,
     buttons: Option<&'a ButtonCache>,
+    /// The app's own icon, drawn at the left of the title.
+    app_icon: Option<&'a tiny_skia::Pixmap>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +339,7 @@ pub fn border_width(ui: &UiConfig, frame_style: FrameStyle) -> i32 {
 
 struct IconCache {
     size_px: i32,
+    theme: String,
     close: tiny_skia::Pixmap,
     close_white: tiny_skia::Pixmap,
     minimize: tiny_skia::Pixmap,
@@ -345,15 +348,26 @@ struct IconCache {
 }
 
 impl IconCache {
-    fn build(size_px: i32) -> Option<Self> {
-        let close = rasterize_icon(ICON_CLOSE_SVG, size_px)?;
+    fn build(size_px: i32, theme: &str) -> Option<Self> {
+        let close_svg = theme_icon_svg(theme, "window-close", ICON_CLOSE_SVG);
+        let close = rasterize_icon(&close_svg, size_px)?;
         let close_white =
-            rasterize_icon(&ICON_CLOSE_SVG.replace("currentColor", "#ffffff"), size_px)?;
-        let minimize = rasterize_icon(ICON_MINIMIZE_SVG, size_px)?;
-        let maximize = rasterize_icon(ICON_MAXIMIZE_SVG, size_px)?;
-        let unmaximize = rasterize_icon(ICON_UNMAXIMIZE_SVG, size_px)?;
+            rasterize_icon(&close_svg.replace("currentColor", "#ffffff"), size_px)?;
+        let minimize = rasterize_icon(
+            &theme_icon_svg(theme, "window-minimize", ICON_MINIMIZE_SVG),
+            size_px,
+        )?;
+        let maximize = rasterize_icon(
+            &theme_icon_svg(theme, "window-maximize", ICON_MAXIMIZE_SVG),
+            size_px,
+        )?;
+        let unmaximize = rasterize_icon(
+            &theme_icon_svg(theme, "window-restore", ICON_UNMAXIMIZE_SVG),
+            size_px,
+        )?;
         Some(Self {
             size_px,
+            theme: theme.to_string(),
             close,
             close_white,
             minimize,
@@ -501,6 +515,8 @@ pub struct Titlebar {
     /// Cached icon bitmaps (rasterized from embedded SVGs)
     icon_cache: Option<IconCache>,
     button_cache: Option<ButtonCache>,
+    /// App icon bitmap keyed by (app_id, size_px, theme).
+    app_icon_cache: Option<(String, i32, String, Option<tiny_skia::Pixmap>)>,
     /// Whether titlebar needs redraw
     pub dirty: bool,
     /// Whether the surface currently has a buffer attached (i.e. is visible)
@@ -509,6 +525,7 @@ pub struct Titlebar {
     /// so the compositor picks up the whole new buffer).
     needs_full_damage: bool,
     last_title: Option<String>,
+    last_app_id: Option<String>,
     last_is_active: bool,
     last_is_maximized: bool,
     last_show_minimize: bool,
@@ -538,10 +555,12 @@ impl Titlebar {
             rects: FrameRects::default(),
             icon_cache: None,
             button_cache: None,
+            app_icon_cache: None,
             dirty: true,
             mapped: false,
             needs_full_damage: true,
             last_title: None,
+            last_app_id: None,
             last_is_active: false,
             last_is_maximized: false,
             last_show_minimize: true,
@@ -630,17 +649,17 @@ impl Titlebar {
         }
     }
 
-    fn ensure_icon_cache(&mut self, size_px: i32) -> bool {
+    fn ensure_icon_cache(&mut self, size_px: i32, theme: &str) -> bool {
         if size_px <= 0 {
             return false;
         }
 
         let rebuild = match self.icon_cache {
-            Some(ref cache) => cache.size_px != size_px,
+            Some(ref cache) => cache.size_px != size_px || cache.theme != theme,
             None => true,
         };
         if rebuild {
-            self.icon_cache = IconCache::build(size_px);
+            self.icon_cache = IconCache::build(size_px, theme);
         }
 
         self.icon_cache.is_some()
@@ -754,10 +773,13 @@ impl Titlebar {
         frame_style: FrameStyle,
         hovered_button: Option<TitlebarButton>,
         left_down: bool,
+        app_id: Option<&str>,
         ui: &UiConfig,
     ) -> bool {
         let title_changed = self.last_title.as_deref() != title;
+        let app_changed = self.last_app_id.as_deref() != app_id;
         let state_changed = title_changed
+            || app_changed
             || self.last_is_active != is_active
             || self.last_is_maximized != is_maximized
             || self.last_show_minimize != show_minimize
@@ -768,6 +790,9 @@ impl Titlebar {
         if state_changed {
             if title_changed {
                 self.last_title = title.map(str::to_owned);
+            }
+            if app_changed {
+                self.last_app_id = app_id.map(str::to_owned);
             }
             self.last_is_active = is_active;
             self.last_is_maximized = is_maximized;
@@ -791,8 +816,23 @@ impl Titlebar {
         let icon_size = scale
             .px(icon_size_for_titlebar(titlebar_height))
             .clamp(1, button_size.max(1));
-        let icons_ready = self.ensure_icon_cache(icon_size);
+        let icons_ready = self.ensure_icon_cache(icon_size, &ui.icon_theme);
         self.ensure_button_cache(ui, button_size, bevel);
+        if ui.show_window_icon {
+            if let Some(app_id) = app_id {
+                let key = (app_id.to_string(), icon_size, ui.icon_theme.clone());
+                let stale = match &self.app_icon_cache {
+                    Some((id, size, theme, _)) => {
+                        id != &key.0 || *size != key.1 || theme != &key.2
+                    }
+                    None => true,
+                };
+                if stale {
+                    let icon = app_icon_from_theme(&ui.icon_theme, app_id, icon_size);
+                    self.app_icon_cache = Some((key.0, key.1, key.2, icon));
+                }
+            }
+        }
 
         let buffer_width = self.buffer_width;
         let buffer_height = self.buffer_height;
@@ -840,6 +880,13 @@ impl Titlebar {
             bevel,
             icons: self.icon_cache.as_ref().filter(|_| icons_ready),
             buttons: self.button_cache.as_ref(),
+            app_icon: if ui.show_window_icon {
+                self.app_icon_cache
+                    .as_ref()
+                    .and_then(|(_, _, _, icon)| icon.as_ref())
+            } else {
+                None
+            },
         };
 
         #[cfg(feature = "debug-logging")]
@@ -1034,6 +1081,61 @@ fn icon_size_for_titlebar(titlebar_height: i32) -> i32 {
     (titlebar_height * 4 / 5).clamp(6, titlebar_height.max(1))
 }
 
+/// The app's icon from `theme`: scalable/apps/<app_id>.svg, then the
+/// last dotted component (org.kde.dolphin -> dolphin).
+fn app_icon_from_theme(theme: &str, app_id: &str, size_px: i32) -> Option<tiny_skia::Pixmap> {
+    let mut names = vec![app_id.to_string()];
+    if let Some(last) = app_id.rsplit('.').next() {
+        if last != app_id {
+            names.push(last.to_lowercase());
+        }
+    }
+    for name in names {
+        if let Some(svg) = theme_icon_svg_in(theme, "apps", &name) {
+            if let Some(pixmap) = rasterize_icon(&svg, size_px) {
+                return Some(pixmap);
+            }
+        }
+    }
+    None
+}
+
+/// SVG text of `name` from `theme` (scalable/actions), or `fallback`
+/// when the theme has no such icon.
+fn theme_icon_svg(theme: &str, name: &str, fallback: &str) -> String {
+    theme_icon_svg_in(theme, "actions", name).unwrap_or_else(|| fallback.to_string())
+}
+
+fn theme_icon_svg_in(theme: &str, category: &str, name: &str) -> Option<String> {
+    if !theme.is_empty() {
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(std::path::PathBuf::from(home).join(".local/share/icons"));
+        }
+        if let Ok(data_home) = std::env::var("XDG_DATA_HOME") {
+            dirs.push(std::path::PathBuf::from(data_home).join("icons"));
+        }
+        if let Ok(data_dirs) = std::env::var("XDG_DATA_DIRS") {
+            for dir in data_dirs.split(':').filter(|d| !d.is_empty()) {
+                dirs.push(std::path::PathBuf::from(dir).join("icons"));
+            }
+        }
+        dirs.push(std::path::PathBuf::from("/usr/local/share/icons"));
+        dirs.push(std::path::PathBuf::from("/usr/share/icons"));
+        for dir in dirs {
+            let path = dir
+                .join(theme)
+                .join("scalable")
+                .join(category)
+                .join(format!("{name}.svg"));
+            if let Ok(svg) = std::fs::read_to_string(&path) {
+                return Some(svg);
+            }
+        }
+    }
+    None
+}
+
 fn rasterize_icon(svg: &str, size_px: i32) -> Option<tiny_skia::Pixmap> {
     let opt = usvg::Options::default();
     let tree = usvg::Tree::from_str(svg, &opt).ok()?;
@@ -1128,6 +1230,7 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
         bevel,
         icons,
         buttons: button_cache,
+        app_icon,
     } = *paint;
     let BaseFrameParams {
         ui,
@@ -1302,11 +1405,19 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
             }
         }
 
+        // App icon at the left, title after it.
+        let text_padding = scale.px((ui.font_size * 0.5).round().max(0.0) as i32);
+        let mut title_x = strip.x + text_padding;
+        if let Some(icon) = app_icon {
+            let icon_y = strip.y + (strip.height - icon_size) / 2;
+            renderer.blit_pixmap(icon, title_x, icon_y);
+            title_x += icon_size + text_padding;
+        }
+
         // Render title text if we have a title and font
         if let Some(title_str) = title {
             if !title_str.is_empty() {
-                let text_padding = scale.px((ui.font_size * 0.5).round().max(0.0) as i32);
-                let text_start = strip.x + text_padding;
+                let text_start = title_x;
                 // Leftmost button bounds the title on the right.
                 let right_x = buttons
                     .hide
@@ -1701,7 +1812,7 @@ mod tests {
             let icon_size = scale
                 .px(icon_size_for_titlebar(TITLE))
                 .clamp(1, button_size.max(1));
-            let icons = IconCache::build(icon_size);
+            let icons = IconCache::build(icon_size, "");
             let hole = frame_hole(&rects);
             assert!(hole.is_some());
             for frame_style in [

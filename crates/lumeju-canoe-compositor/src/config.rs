@@ -167,6 +167,8 @@ pub struct UiConfig {
     pub button_pressed_bg: u32,
     pub close_hover_bg: u32,
     pub close_pressed_bg: u32,
+    pub icon_theme: String,
+    pub show_window_icon: bool,
     /// Master toggle for all window/menu drop shadows.
     pub shadows_enabled: bool,
     /// Soft shadow size for the focused window.
@@ -248,6 +250,8 @@ impl Default for UiConfig {
             button_pressed_bg: 0xCFCFCFFF,
             close_hover_bg: 0xC42B1CFF,
             close_pressed_bg: 0xB0271BFF,
+            icon_theme: "Lumeju-icons".to_string(),
+            show_window_icon: true,
             shadows_enabled: true,
             shadows_active_size: 25,
             shadows_inactive_size: 12,
@@ -1304,7 +1308,11 @@ impl Config {
         fn rgba(c: lumeju_common::palette::Rgb) -> u32 {
             ((c.0 as u32) << 24) | ((c.1 as u32) << 16) | ((c.2 as u32) << 8) | 0xFF
         }
-        let d = lumeju_common::config::load_compositor().decorations;
+        let common = lumeju_common::config::load_compositor();
+        if !common.icons.theme.is_empty() {
+            self.ui.icon_theme = common.icons.theme;
+        }
+        let d = common.decorations;
         if let Some(c) = d.titlebar_bg {
             self.ui.titlebar_bg_active = rgba(c);
         }
@@ -1350,6 +1358,9 @@ impl Config {
             self.ui.border_inactive.outer = rgba(c);
             self.ui.border_inactive.inner = rgba(c);
             self.ui.border_inactive.mid = self.ui.titlebar_bg_inactive;
+        }
+        if let Some(show) = d.window_icon {
+            self.ui.show_window_icon = show;
         }
     }
 

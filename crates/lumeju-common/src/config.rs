@@ -821,6 +821,7 @@ pub struct DecorationsSettings {
     pub border_width: Option<i32>,
     pub border_color: Option<crate::palette::Rgb>,
     pub border_color_active: Option<crate::palette::Rgb>,
+    pub window_icon: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
