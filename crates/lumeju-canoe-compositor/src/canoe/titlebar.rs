@@ -1409,9 +1409,10 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
         let text_padding = scale.px((ui.font_size * 0.5).round().max(0.0) as i32);
         let mut title_x = strip.x + text_padding;
         if let Some(icon) = app_icon {
-            let icon_y = strip.y + (strip.height - icon_size) / 2;
-            renderer.blit_pixmap(icon, title_x, icon_y);
-            title_x += icon_size + text_padding;
+            // Same gap above, left and below.
+            let gap = (strip.height - icon_size) / 2;
+            renderer.blit_pixmap(icon, strip.x + gap, strip.y + gap);
+            title_x = strip.x + gap + icon_size + text_padding;
         }
 
         // Render title text if we have a title and font
