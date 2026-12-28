@@ -1309,6 +1309,15 @@ impl Config {
         if let Some(c) = d.titlebar_text_inactive {
             self.ui.titlebar_text_inactive = rgba(c);
         }
+        if let Some(c) = d.button_bg {
+            self.ui.button_bg = rgba(c);
+        }
+        if let Some(c) = d.button_highlight {
+            self.ui.button_highlight = rgba(c);
+        }
+        if let Some(c) = d.button_shadow {
+            self.ui.button_shadow = rgba(c);
+        }
     }
 
     /// Apply the settings present in a parsed config file.

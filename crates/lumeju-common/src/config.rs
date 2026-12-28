@@ -811,6 +811,9 @@ pub struct DecorationsSettings {
     pub titlebar_bg_inactive: Option<crate::palette::Rgb>,
     pub titlebar_text: Option<crate::palette::Rgb>,
     pub titlebar_text_inactive: Option<crate::palette::Rgb>,
+    pub button_bg: Option<crate::palette::Rgb>,
+    pub button_highlight: Option<crate::palette::Rgb>,
+    pub button_shadow: Option<crate::palette::Rgb>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
