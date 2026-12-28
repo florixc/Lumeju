@@ -1268,13 +1268,14 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
         // Render title text if we have a title and font
         if let Some(title_str) = title {
             if !title_str.is_empty() {
-                let text_start = close.right() + line;
                 let text_padding = scale.px((ui.font_size * 0.5).round().max(0.0) as i32);
+                let text_start = strip.x + text_padding;
+                // Leftmost button bounds the title on the right.
                 let right_x = buttons
                     .hide
                     .map(|r| r.x)
                     .or_else(|| buttons.maximize.map(|r| r.x))
-                    .unwrap_or(strip.right());
+                    .unwrap_or(close.x);
                 let text_end = (right_x - line - text_padding).min(strip.right());
                 let text_width = (text_end - text_start).max(0);
                 let (text_start, text_width) = match ui.titlebar_text_align {
