@@ -74,17 +74,24 @@ struct ButtonCacheKey {
     button_bg: u32,
     button_highlight: u32,
     button_shadow: u32,
+    button_hover_bg: u32,
+    button_pressed_bg: u32,
+    close_hover_bg: u32,
+    close_pressed_bg: u32,
 }
 
 #[derive(Clone, Debug)]
 struct ButtonCache {
     key: ButtonCacheKey,
     close_normal: Vec<u8>,
+    close_hover: Vec<u8>,
     close_pressed: Vec<u8>,
     hide_normal: Vec<u8>,
     hide_pressed: Vec<u8>,
     maximize_normal: Vec<u8>,
     maximize_pressed: Vec<u8>,
+    button_hover: Vec<u8>,
+    button_pressed: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -331,6 +338,7 @@ pub fn border_width(ui: &UiConfig, frame_style: FrameStyle) -> i32 {
 struct IconCache {
     size_px: i32,
     close: tiny_skia::Pixmap,
+    close_white: tiny_skia::Pixmap,
     minimize: tiny_skia::Pixmap,
     maximize: tiny_skia::Pixmap,
     unmaximize: tiny_skia::Pixmap,
@@ -339,12 +347,15 @@ struct IconCache {
 impl IconCache {
     fn build(size_px: i32) -> Option<Self> {
         let close = rasterize_icon(ICON_CLOSE_SVG, size_px)?;
+        let close_white =
+            rasterize_icon(&ICON_CLOSE_SVG.replace("currentColor", "#ffffff"), size_px)?;
         let minimize = rasterize_icon(ICON_MINIMIZE_SVG, size_px)?;
         let maximize = rasterize_icon(ICON_MAXIMIZE_SVG, size_px)?;
         let unmaximize = rasterize_icon(ICON_UNMAXIMIZE_SVG, size_px)?;
         Some(Self {
             size_px,
             close,
+            close_white,
             minimize,
             maximize,
             unmaximize,
@@ -694,6 +705,10 @@ impl Titlebar {
             button_bg: ui.button_bg,
             button_highlight: ui.button_highlight,
             button_shadow: ui.button_shadow,
+            button_hover_bg: ui.button_hover_bg,
+            button_pressed_bg: ui.button_pressed_bg,
+            close_hover_bg: ui.close_hover_bg,
+            close_pressed_bg: ui.close_pressed_bg,
         };
         let needs_rebuild = match self.button_cache {
             Some(ref cache) => cache.key != key,
@@ -704,7 +719,10 @@ impl Titlebar {
             let button_bg = rgba_to_argb(ui.button_bg);
             let highlight = rgba_to_argb(ui.button_highlight);
             let shadow = rgba_to_argb(ui.button_shadow);
-            let close_pressed_bg = rgba_to_argb(BUTTON_BG_PRESSED_LEFT);
+            let close_hover_bg = rgba_to_argb(ui.close_hover_bg);
+            let close_pressed_bg = rgba_to_argb(ui.close_pressed_bg);
+            let button_hover_bg = rgba_to_argb(ui.button_hover_bg);
+            let button_pressed_bg = rgba_to_argb(ui.button_pressed_bg);
             let bevel_button = |pressed| {
                 build_button_bevel_cache(size_px, bevel, button_bg, highlight, shadow, pressed)
             };
@@ -712,11 +730,14 @@ impl Titlebar {
             self.button_cache = Some(ButtonCache {
                 key,
                 close_normal: build_button_fill(size_px, button_bg),
+                close_hover: build_button_fill(size_px, close_hover_bg),
                 close_pressed: build_button_fill(size_px, close_pressed_bg),
                 hide_normal: bevel_button(false),
                 hide_pressed: bevel_button(true),
                 maximize_normal: bevel_button(false),
                 maximize_pressed: bevel_button(true),
+                button_hover: build_button_fill(size_px, button_hover_bg),
+                button_pressed: build_button_fill(size_px, button_pressed_bg),
             });
         }
     }
@@ -1138,16 +1159,21 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
 
         let close = buttons.close;
         let close_pressed = pressed_hover == Some(TitlebarButton::Close);
+        let close_hovered = hovered_button == Some(TitlebarButton::Close);
         if let Some(cache) = button_cache {
             let close_bg = if close_pressed {
                 &cache.close_pressed
+            } else if close_hovered {
+                &cache.close_hover
             } else {
                 &cache.close_normal
             };
             renderer.blit_argb(close_bg, button_size, button_size, close.x, close.y);
         } else {
             let close_bg = if close_pressed {
-                rgba_to_argb(BUTTON_BG_PRESSED_LEFT)
+                rgba_to_argb(ui.close_pressed_bg)
+            } else if close_hovered {
+                rgba_to_argb(ui.close_hover_bg)
             } else {
                 rgba_to_argb(ui.button_bg)
             };
@@ -1155,7 +1181,12 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
         }
         if let Some(icons) = icons {
             let (x, y) = icon_origin(close, 0);
-            renderer.blit_pixmap(&icons.close, x, y);
+            let icon = if close_hovered || close_pressed {
+                &icons.close_white
+            } else {
+                &icons.close
+            };
+            renderer.blit_pixmap(icon, x, y);
         } else {
             draw_glyph_close(
                 renderer,
@@ -1169,10 +1200,13 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
 
         if let Some(hide) = buttons.hide {
             let hide_pressed = pressed_hover == Some(TitlebarButton::Hide);
-            let hide_offset = if hide_pressed { bevel.0 } else { 0 };
+            let hide_hovered = hovered_button == Some(TitlebarButton::Hide);
+            let hide_offset = 0;
             if let Some(cache) = button_cache {
                 let hide_bg = if hide_pressed {
-                    &cache.hide_pressed
+                    &cache.button_pressed
+                } else if hide_hovered {
+                    &cache.button_hover
                 } else {
                     &cache.hide_normal
                 };
@@ -1208,10 +1242,13 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
 
         if let Some(maximize) = buttons.maximize {
             let maximize_pressed = pressed_hover == Some(TitlebarButton::Maximize);
-            let maximize_offset = if maximize_pressed { bevel.0 } else { 0 };
+            let maximize_hovered = hovered_button == Some(TitlebarButton::Maximize);
+            let maximize_offset = 0;
             if let Some(cache) = button_cache {
                 let maximize_bg = if maximize_pressed {
-                    &cache.maximize_pressed
+                    &cache.button_pressed
+                } else if maximize_hovered {
+                    &cache.button_hover
                 } else {
                     &cache.maximize_normal
                 };

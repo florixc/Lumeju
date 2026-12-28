@@ -163,6 +163,10 @@ pub struct UiConfig {
     pub button_bg: u32,
     pub button_highlight: u32,
     pub button_shadow: u32,
+    pub button_hover_bg: u32,
+    pub button_pressed_bg: u32,
+    pub close_hover_bg: u32,
+    pub close_pressed_bg: u32,
     /// Master toggle for all window/menu drop shadows.
     pub shadows_enabled: bool,
     /// Soft shadow size for the focused window.
@@ -240,6 +244,10 @@ impl Default for UiConfig {
             button_bg: 0xC0C0C0FF,
             button_highlight: 0xFFFFFFFF,
             button_shadow: 0x808080FF,
+            button_hover_bg: 0xDCDCDCFF,
+            button_pressed_bg: 0xCFCFCFFF,
+            close_hover_bg: 0xC42B1CFF,
+            close_pressed_bg: 0xB0271BFF,
             shadows_enabled: true,
             shadows_active_size: 25,
             shadows_inactive_size: 12,
@@ -1317,6 +1325,18 @@ impl Config {
         }
         if let Some(c) = d.button_shadow {
             self.ui.button_shadow = rgba(c);
+        }
+        if let Some(c) = d.button_hover_bg {
+            self.ui.button_hover_bg = rgba(c);
+        }
+        if let Some(c) = d.button_pressed_bg {
+            self.ui.button_pressed_bg = rgba(c);
+        }
+        if let Some(c) = d.close_hover_bg {
+            self.ui.close_hover_bg = rgba(c);
+        }
+        if let Some(c) = d.close_pressed_bg {
+            self.ui.close_pressed_bg = rgba(c);
         }
         if let Some(w) = d.border_width {
             self.ui.border_width = w;
