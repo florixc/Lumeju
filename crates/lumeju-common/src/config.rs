@@ -843,6 +843,7 @@ pub struct CompositorConfig {
     pub compositor: CompositorSettings,
     pub decorations: DecorationsSettings,
     pub effects: EffectsSettings,
+    pub desktop: DesktopSettings,
 }
 
 /// Carica la configurazione del compositor: predefiniti, poi common, poi compositor.

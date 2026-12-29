@@ -1325,6 +1325,9 @@ impl Config {
         if let Some(v) = e.transparency {
             self.ui.transparency = v;
         }
+        if let Some(c) = lumeju_common::palette::Rgb::parse(&common.desktop.wallpaper_color) {
+            self.ui.desktop_background = rgba(c);
+        }
         let d = common.decorations;
         if let Some(c) = d.titlebar_bg {
             self.ui.titlebar_bg_active = rgba(c);
