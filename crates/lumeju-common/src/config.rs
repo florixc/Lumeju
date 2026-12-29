@@ -824,6 +824,16 @@ pub struct DecorationsSettings {
     pub window_icon: Option<bool>,
 }
 
+/// Sezione [effects] di lumeju-common.conf: effetti del compositor.
+/// Option: se una chiave manca, il compositor tiene il suo valore.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct EffectsSettings {
+    pub animations_enabled: Option<bool>,
+    pub icons_enabled: Option<bool>,
+    pub transparency: Option<bool>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct CompositorConfig {
@@ -832,6 +842,7 @@ pub struct CompositorConfig {
     pub language: LanguageSettings,
     pub compositor: CompositorSettings,
     pub decorations: DecorationsSettings,
+    pub effects: EffectsSettings,
 }
 
 /// Carica la configurazione del compositor: predefiniti, poi common, poi compositor.

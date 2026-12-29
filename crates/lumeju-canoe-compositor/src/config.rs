@@ -214,6 +214,8 @@ pub struct UiConfig {
     pub animations_enabled: bool,
     /// How long those animations take, in milliseconds; 0 turns them off.
     pub animations_duration: u32,
+    /// Whether window and titlebar transparency is used.
+    pub transparency: bool,
 }
 
 /// Longest animation duration accepted from the config file, in
@@ -268,6 +270,7 @@ impl Default for UiConfig {
             icons_highlight_text: None,
             animations_enabled: true,
             animations_duration: 150,
+            transparency: false,
         }
     }
 }
@@ -1311,6 +1314,16 @@ impl Config {
         let common = lumeju_common::config::load_compositor();
         if !common.icons.theme.is_empty() {
             self.ui.icon_theme = common.icons.theme;
+        }
+        let e = common.effects;
+        if let Some(v) = e.animations_enabled {
+            self.ui.animations_enabled = v;
+        }
+        if let Some(v) = e.icons_enabled {
+            self.ui.icons_enabled = v;
+        }
+        if let Some(v) = e.transparency {
+            self.ui.transparency = v;
         }
         let d = common.decorations;
         if let Some(c) = d.titlebar_bg {
