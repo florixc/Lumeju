@@ -1322,6 +1322,9 @@ impl Config {
         if let Some(v) = e.icons_enabled {
             self.ui.icons_enabled = v;
         }
+        if let Some(v) = e.desktop_menu {
+            self.ui.desktop_menu = v;
+        }
         if let Some(v) = e.transparency {
             self.ui.transparency = v;
         }

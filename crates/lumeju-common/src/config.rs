@@ -832,6 +832,7 @@ pub struct EffectsSettings {
     pub animations_enabled: Option<bool>,
     pub icons_enabled: Option<bool>,
     pub transparency: Option<bool>,
+    pub desktop_menu: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
