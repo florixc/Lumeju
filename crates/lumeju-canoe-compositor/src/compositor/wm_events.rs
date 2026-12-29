@@ -1791,29 +1791,13 @@ impl State {
 
                         match action {
                             Some(canoe::titlebar::TitlebarButton::Close) => {
-                                let now = Instant::now();
-                                let should_close = {
-                                    let mut seat_ref = seat.borrow_mut();
-                                    let is_double = seat_ref
-                                        .last_close_click
-                                        .map(|(last_window, when)| {
-                                            last_window == window_id
-                                                && now.duration_since(when) <= canoe::DOUBLE_CLICK
-                                        })
-                                        .unwrap_or(false);
-                                    seat_ref.last_close_click = Some((window_id, now));
-                                    is_double
-                                };
-                                if should_close {
-                                    if let Some(window) =
-                                        state.context.borrow().windows.get(&window_id)
-                                    {
-                                        window.borrow_mut().queue_event(canoe::WindowEvent::Close);
-                                    }
+                                if let Some(window) =
+                                    state.context.borrow().windows.get(&window_id)
+                                {
+                                    window.borrow_mut().queue_event(canoe::WindowEvent::Close);
                                 }
                             }
                             Some(canoe::titlebar::TitlebarButton::Hide) => {
-                                seat.borrow_mut().last_close_click = None;
                                 if let Some(window) = state.context.borrow().windows.get(&window_id)
                                 {
                                     window
@@ -1822,7 +1806,6 @@ impl State {
                                 }
                             }
                             Some(canoe::titlebar::TitlebarButton::Maximize) => {
-                                seat.borrow_mut().last_close_click = None;
                                 if let Some(window) = state.context.borrow().windows.get(&window_id)
                                 {
                                     if window.borrow().maximized {
@@ -1837,7 +1820,6 @@ impl State {
                                 }
                             }
                             None => {
-                                seat.borrow_mut().last_close_click = None;
                             }
                         }
                     }
