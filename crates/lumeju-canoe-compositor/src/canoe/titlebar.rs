@@ -76,10 +76,12 @@ struct ButtonCacheKey {
     button_bg: u32,
     button_highlight: u32,
     button_shadow: u32,
-    button_hover_bg: u32,
-    button_pressed_bg: u32,
     close_hover_bg: u32,
     close_pressed_bg: u32,
+    minimize_hover_bg: u32,
+    minimize_pressed_bg: u32,
+    maximize_hover_bg: u32,
+    maximize_pressed_bg: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -89,11 +91,11 @@ struct ButtonCache {
     close_hover: Vec<u8>,
     close_pressed: Vec<u8>,
     hide_normal: Vec<u8>,
+    hide_hover: Vec<u8>,
     hide_pressed: Vec<u8>,
     maximize_normal: Vec<u8>,
+    maximize_hover: Vec<u8>,
     maximize_pressed: Vec<u8>,
-    button_hover: Vec<u8>,
-    button_pressed: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -724,10 +726,12 @@ impl Titlebar {
             button_bg: ui.button_bg,
             button_highlight: ui.button_highlight,
             button_shadow: ui.button_shadow,
-            button_hover_bg: ui.button_hover_bg,
-            button_pressed_bg: ui.button_pressed_bg,
             close_hover_bg: ui.close_hover_bg,
             close_pressed_bg: ui.close_pressed_bg,
+            minimize_hover_bg: ui.minimize_hover_bg,
+            minimize_pressed_bg: ui.minimize_pressed_bg,
+            maximize_hover_bg: ui.maximize_hover_bg,
+            maximize_pressed_bg: ui.maximize_pressed_bg,
         };
         let needs_rebuild = match self.button_cache {
             Some(ref cache) => cache.key != key,
@@ -740,8 +744,10 @@ impl Titlebar {
             let shadow = rgba_to_argb(ui.button_shadow);
             let close_hover_bg = rgba_to_argb(ui.close_hover_bg);
             let close_pressed_bg = rgba_to_argb(ui.close_pressed_bg);
-            let button_hover_bg = rgba_to_argb(ui.button_hover_bg);
-            let button_pressed_bg = rgba_to_argb(ui.button_pressed_bg);
+            let minimize_hover_bg = rgba_to_argb(ui.minimize_hover_bg);
+            let minimize_pressed_bg = rgba_to_argb(ui.minimize_pressed_bg);
+            let maximize_hover_bg = rgba_to_argb(ui.maximize_hover_bg);
+            let maximize_pressed_bg = rgba_to_argb(ui.maximize_pressed_bg);
             let bevel_button = |pressed| {
                 build_button_bevel_cache(size_px, bevel, button_bg, highlight, shadow, pressed)
             };
@@ -752,11 +758,11 @@ impl Titlebar {
                 close_hover: build_button_fill(size_px, close_hover_bg),
                 close_pressed: build_button_fill(size_px, close_pressed_bg),
                 hide_normal: bevel_button(false),
-                hide_pressed: bevel_button(true),
+                hide_hover: build_button_fill(size_px, minimize_hover_bg),
+                hide_pressed: build_button_fill(size_px, minimize_pressed_bg),
                 maximize_normal: bevel_button(false),
-                maximize_pressed: bevel_button(true),
-                button_hover: build_button_fill(size_px, button_hover_bg),
-                button_pressed: build_button_fill(size_px, button_pressed_bg),
+                maximize_hover: build_button_fill(size_px, maximize_hover_bg),
+                maximize_pressed: build_button_fill(size_px, maximize_pressed_bg),
             });
         }
     }
@@ -1307,9 +1313,9 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
             let hide_offset = 0;
             if let Some(cache) = button_cache {
                 let hide_bg = if hide_pressed {
-                    &cache.button_pressed
+                    &cache.hide_pressed
                 } else if hide_hovered {
-                    &cache.button_hover
+                    &cache.hide_hover
                 } else {
                     &cache.hide_normal
                 };
@@ -1349,9 +1355,9 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
             let maximize_offset = 0;
             if let Some(cache) = button_cache {
                 let maximize_bg = if maximize_pressed {
-                    &cache.button_pressed
+                    &cache.maximize_pressed
                 } else if maximize_hovered {
-                    &cache.button_hover
+                    &cache.maximize_hover
                 } else {
                     &cache.maximize_normal
                 };

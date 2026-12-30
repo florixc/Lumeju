@@ -167,6 +167,10 @@ pub struct UiConfig {
     pub button_pressed_bg: u32,
     pub close_hover_bg: u32,
     pub close_pressed_bg: u32,
+    pub minimize_hover_bg: u32,
+    pub minimize_pressed_bg: u32,
+    pub maximize_hover_bg: u32,
+    pub maximize_pressed_bg: u32,
     pub icon_theme: String,
     pub show_window_icon: bool,
     /// Master toggle for all window/menu drop shadows.
@@ -252,6 +256,10 @@ impl Default for UiConfig {
             button_pressed_bg: 0xCFCFCFFF,
             close_hover_bg: 0xC42B1CFF,
             close_pressed_bg: 0xB0271BFF,
+            minimize_hover_bg: 0xFEBC2EFF,
+            minimize_pressed_bg: 0xE0A81EFF,
+            maximize_hover_bg: 0x28C840FF,
+            maximize_pressed_bg: 0x1FA637FF,
             icon_theme: "Lumeju-icons".to_string(),
             show_window_icon: true,
             shadows_enabled: true,
@@ -1364,6 +1372,18 @@ impl Config {
         }
         if let Some(c) = d.close_pressed_bg {
             self.ui.close_pressed_bg = rgba(c);
+        }
+        if let Some(c) = d.minimize_hover_bg {
+            self.ui.minimize_hover_bg = rgba(c);
+        }
+        if let Some(c) = d.minimize_pressed_bg {
+            self.ui.minimize_pressed_bg = rgba(c);
+        }
+        if let Some(c) = d.maximize_hover_bg {
+            self.ui.maximize_hover_bg = rgba(c);
+        }
+        if let Some(c) = d.maximize_pressed_bg {
+            self.ui.maximize_pressed_bg = rgba(c);
         }
         if let Some(w) = d.border_width {
             self.ui.border_width = w;
