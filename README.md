@@ -61,19 +61,19 @@ Esclusi volutamente, non servono a Lumeju per partire:
 - `site/img/` -> schermate per GitHub
 - `target/` -> binari gia compilati, scarica e usa
 
-### lumeju/ - configurazione a cascata
+### config/lumeju/ - configurazione a cascata
 
 Si legge prima `lumeju-common.conf`, poi quello del programma. L'ultimo vince.
 
-- `lumeju/lumeju-common.conf` -> letto per primo da tutti i programmi, modificabile solo da lumeju-settings (futuro), non a mano, [language] locale auto fallback en, [startup]
-- `lumeju/lumeju-panel.conf` -> pannello
-- `lumeju/lumeju-menu.conf` -> menu
-- `lumeju/lumeju-desktop.conf` -> desktop / icone / sfondo
-- `lumeju/lumeju-calendar.conf` -> calendario
-- `lumeju/lumeju-confirm.conf` -> finestra di conferma Spegni / Riavvia / Esci
-- `lumeju/lumeju-tray.conf` -> tray
-- `lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menu, ecc. caricate a runtime da LANG, senza ricompilare, fallback en
-- `lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti, locale: `~/.config/lumeju/calendars/`, sistema: `/etc/lumeju/calendars/`
+- `config/lumeju/lumeju-common.conf` -> letto per primo da tutti i programmi, modificabile solo da lumeju-settings (futuro), non a mano, [language] locale auto fallback en, [startup]
+- `config/lumeju/lumeju-panel.conf` -> pannello
+- `config/lumeju/lumeju-menu.conf` -> menu
+- `config/lumeju/lumeju-desktop.conf` -> desktop / icone / sfondo
+- `config/lumeju/lumeju-calendar.conf` -> calendario
+- `config/lumeju/lumeju-confirm.conf` -> finestra di conferma Spegni / Riavvia / Esci
+- `config/lumeju/lumeju-tray.conf` -> tray
+- `config/lumeju/lang/it-IT.conf` / `en-US.conf` -> scritte UI panel, menu, ecc. caricate a runtime da LANG, senza ricompilare, fallback en
+- `config/lumeju/calendars/it-IT.conf` / `en-US.conf` -> lingua + paese uniti, locale: `~/.config/lumeju/calendars/`, sistema: `/etc/lumeju/calendars/`
 
 ## Screenshot
 

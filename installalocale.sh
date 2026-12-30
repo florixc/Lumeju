@@ -23,10 +23,10 @@ command -v xdg-user-dirs-update >/dev/null 2>&1 && xdg-user-dirs-update || true
 
 cp -f applications/*.desktop ~/.local/share/applications/
 cp -f wallpapers/lumeju-wallpaper.jpg ~/.local/share/wallpapers/
-cp -f lumeju/*.conf ~/.config/lumeju/ 2>/dev/null || true
+cp -f config/lumeju/*.conf ~/.config/lumeju/ 2>/dev/null || true
 mkdir -p ~/.config/lumeju/lang ~/.config/lumeju/calendars
-cp -f lumeju/lang/*.conf ~/.config/lumeju/lang/
-cp -f lumeju/calendars/*.conf ~/.config/lumeju/calendars/
+cp -f config/lumeju/lang/*.conf ~/.config/lumeju/lang/
+cp -f config/lumeju/calendars/*.conf ~/.config/lumeju/calendars/
 cp -f lumeju-screenshot ~/.local/bin/ 2>/dev/null || true
 chmod +x ~/.local/bin/lumeju-screenshot 2>/dev/null || true
 # Pulisci vecchi .desktop italiani duplicati

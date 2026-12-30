@@ -23,9 +23,9 @@ command -v xdg-user-dirs-update >/dev/null 2>&1 && xdg-user-dirs-update || true
 
 sudo cp -f applications/*.desktop /usr/share/applications/
 sudo cp -f wallpapers/lumeju-wallpaper.jpg /usr/share/wallpapers/
-sudo cp -f lumeju/*.conf /etc/lumeju/ 2>/dev/null || true
-sudo cp -f lumeju/lang/*.conf /etc/lumeju/lang/
-sudo cp -f lumeju/calendars/*.conf /etc/lumeju/calendars/
+sudo cp -f config/lumeju/*.conf /etc/lumeju/ 2>/dev/null || true
+sudo cp -f config/lumeju/lang/*.conf /etc/lumeju/lang/
+sudo cp -f config/lumeju/calendars/*.conf /etc/lumeju/calendars/
 sudo cp -f lumeju-screenshot /usr/local/bin/ 2>/dev/null || true
 sudo chmod +x /usr/local/bin/lumeju-screenshot 2>/dev/null || true
 sudo cp -f session/lumeju-session.sh /usr/bin/
