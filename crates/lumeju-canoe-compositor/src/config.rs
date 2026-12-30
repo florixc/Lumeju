@@ -164,8 +164,6 @@ pub struct UiConfig {
     pub button_bg: u32,
     pub button_highlight: u32,
     pub button_shadow: u32,
-    pub button_hover_bg: u32,
-    pub button_pressed_bg: u32,
     pub close_hover_bg: u32,
     pub close_pressed_bg: u32,
     pub minimize_hover_bg: u32,
@@ -254,8 +252,6 @@ impl Default for UiConfig {
             button_bg: 0xC0C0C0FF,
             button_highlight: 0xFFFFFFFF,
             button_shadow: 0x808080FF,
-            button_hover_bg: 0xDCDCDCFF,
-            button_pressed_bg: 0xCFCFCFFF,
             close_hover_bg: 0xFF5F57FF,
             close_pressed_bg: 0xE04842FF,
             minimize_hover_bg: 0xFEBC2EFF,
@@ -1362,12 +1358,6 @@ impl Config {
         }
         if let Some(c) = d.button_shadow {
             self.ui.button_shadow = rgba(c);
-        }
-        if let Some(c) = d.button_hover_bg {
-            self.ui.button_hover_bg = rgba(c);
-        }
-        if let Some(c) = d.button_pressed_bg {
-            self.ui.button_pressed_bg = rgba(c);
         }
         if let Some(c) = d.close_hover_bg {
             self.ui.close_hover_bg = rgba(c);

@@ -25,9 +25,6 @@ fn bar_height(ui: &UiConfig) -> i32 {
     (base * 2 + 1).max(1)
 }
 
-/// Button background color (pressed left edge)
-const BUTTON_BG_PRESSED_LEFT: u32 = 0xA0A0A0FF;
-
 /// The fixed-size frame's outline, in logical pixels.
 const BORDER_OUTER: i32 = 1;
 
@@ -73,9 +70,6 @@ struct FramePaint<'a> {
 struct ButtonCacheKey {
     size_px: i32,
     bevel: (i32, i32),
-    button_bg: u32,
-    button_highlight: u32,
-    button_shadow: u32,
     close_hover_bg: u32,
     close_pressed_bg: u32,
     titlebar_bg_active: u32,
@@ -740,9 +734,6 @@ impl Titlebar {
         let key = ButtonCacheKey {
             size_px,
             bevel,
-            button_bg: ui.button_bg,
-            button_highlight: ui.button_highlight,
-            button_shadow: ui.button_shadow,
             close_hover_bg: ui.close_hover_bg,
             close_pressed_bg: ui.close_pressed_bg,
             titlebar_bg_active: ui.titlebar_bg_active,
@@ -758,9 +749,6 @@ impl Titlebar {
         };
 
         if needs_rebuild {
-            let button_bg = rgba_to_argb(ui.button_bg);
-            let highlight = rgba_to_argb(ui.button_highlight);
-            let shadow = rgba_to_argb(ui.button_shadow);
             let close_hover_bg = rgba_to_argb(ui.close_hover_bg);
             let close_pressed_bg = rgba_to_argb(ui.close_pressed_bg);
             let titlebar_bg_active = rgba_to_argb(ui.titlebar_bg_active);
@@ -769,10 +757,6 @@ impl Titlebar {
             let minimize_pressed_bg = rgba_to_argb(ui.minimize_pressed_bg);
             let maximize_hover_bg = rgba_to_argb(ui.maximize_hover_bg);
             let maximize_pressed_bg = rgba_to_argb(ui.maximize_pressed_bg);
-            let bevel_button = |pressed| {
-                build_button_bevel_cache(size_px, bevel, button_bg, highlight, shadow, pressed)
-            };
-
             self.button_cache = Some(ButtonCache {
                 key,
                 close_normal: build_button_fill(size_px, titlebar_bg_active),
@@ -1200,34 +1184,6 @@ fn build_button_fill(size_px: i32, color_argb: u32) -> Vec<u8> {
     let mut pixels = vec![0u8; (size_px * size_px * 4) as usize];
     if let Some(mut renderer) = Renderer::new(&mut pixels, size_px, size_px) {
         renderer.fill_rect(0, 0, size_px, size_px, color_argb);
-    }
-    pixels
-}
-
-fn build_button_bevel_cache(
-    size_px: i32,
-    bevel: (i32, i32),
-    bg_argb: u32,
-    highlight_argb: u32,
-    shadow_argb: u32,
-    pressed: bool,
-) -> Vec<u8> {
-    if size_px <= 0 {
-        return Vec::new();
-    }
-    let mut pixels = vec![0u8; (size_px * size_px * 4) as usize];
-    if let Some(mut renderer) = Renderer::new(&mut pixels, size_px, size_px) {
-        draw_button_bevel(
-            &mut renderer,
-            0,
-            0,
-            size_px,
-            bg_argb,
-            highlight_argb,
-            shadow_argb,
-            pressed,
-            bevel,
-        );
     }
     pixels
 }
@@ -1907,6 +1863,7 @@ mod tests {
                             bevel: (scale.bevel(1), scale.bevel(2)),
                             icons,
                             buttons: None,
+                            app_icon: None,
                         };
                         let mut whole = vec![0u8; (w * h * 4) as usize];
                         paint_frame(&mut Renderer::new(&mut whole, w, h).unwrap(), &paint);
@@ -1977,12 +1934,13 @@ mod tests {
             let button = button.unwrap();
             assert_eq!((button.y, button.height, button.width), (0, bar, bar));
         }
+        // The close button sits at the right edge, above the separator.
         assert_eq!(
-            button_at(300, BORDER, BORDER + 1, BORDER + bar - 1, TITLE, true, true),
+            button_at(300, BORDER, BORDER + 300 - 1, BORDER + bar - 1, TITLE, true, true),
             Some(TitlebarButton::Close)
         );
         assert_eq!(
-            button_at(300, BORDER, BORDER + 1, BORDER + bar, TITLE, true, true),
+            button_at(300, BORDER, BORDER + 300 - 1, BORDER + bar, TITLE, true, true),
             None
         );
     }

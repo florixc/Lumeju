@@ -814,8 +814,6 @@ pub struct DecorationsSettings {
     pub button_bg: Option<crate::palette::Rgb>,
     pub button_highlight: Option<crate::palette::Rgb>,
     pub button_shadow: Option<crate::palette::Rgb>,
-    pub button_hover_bg: Option<crate::palette::Rgb>,
-    pub button_pressed_bg: Option<crate::palette::Rgb>,
     pub close_hover_bg: Option<crate::palette::Rgb>,
     pub close_pressed_bg: Option<crate::palette::Rgb>,
     pub minimize_hover_bg: Option<crate::palette::Rgb>,
