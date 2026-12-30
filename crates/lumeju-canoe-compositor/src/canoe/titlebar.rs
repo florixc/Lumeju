@@ -710,7 +710,19 @@ impl Titlebar {
         let title = rects.titlebar;
         if title.height > 0 {
             renderer.fill_rect(title.x, title.y, title.width, title.height, bg_argb);
-
+        }
+        // The separator row takes the titlebar colour too: left
+        // transparent, the shadow behind the window showed through
+        // as a black line under the bar.
+        let separator = rects.separator;
+        if separator.height > 0 {
+            renderer.fill_rect(
+                separator.x,
+                separator.y,
+                separator.width,
+                separator.height,
+                bg_argb,
+            );
         }
 
     }
