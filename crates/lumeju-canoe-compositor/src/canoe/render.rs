@@ -105,6 +105,18 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Scale a pixel's premultiplied colour by `keep` (0.0..=1.0):
+    /// 0 makes it transparent.
+    pub fn fade_pixel(&mut self, x: i32, y: i32, keep: f32) {
+        let Some(clip) = self.clip(x, y, 1, 1) else {
+            return;
+        };
+        let start = self.offset(clip.x0, clip.y0);
+        for byte in &mut self.pixmap.data_mut()[start..start + 4] {
+            *byte = (*byte as f32 * keep.clamp(0.0, 1.0)) as u8;
+        }
+    }
+
     /// Copy premultiplied ARGB pixels into a row, starting at (`x`, `y`).
     pub fn put_pixels(&mut self, x: i32, y: i32, pixels: &[u8]) {
         let Some(clip) = self.clip(x, y, (pixels.len() / 4) as i32, 1) else {

@@ -823,6 +823,7 @@ pub struct DecorationsSettings {
     pub maximize_hover_bg: Option<crate::palette::Rgb>,
     pub maximize_pressed_bg: Option<crate::palette::Rgb>,
     pub border_width: Option<i32>,
+    pub radius: Option<i32>,
     pub border_color: Option<crate::palette::Rgb>,
     pub border_color_active: Option<crate::palette::Rgb>,
     pub window_icon: Option<bool>,

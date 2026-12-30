@@ -1220,6 +1220,30 @@ fn frame_hole(rects: &FrameRects) -> Option<Rectangle<i32, Buffer>> {
     })
 }
 
+/// Cut the frame's top corners to a rounded arc of `radius` device
+/// pixels, antialiased. The bottom corners stay square: the client's
+/// content below is square and would poke out of a rounded frame.
+fn round_top_corners(renderer: &mut Renderer, outer: Rect, radius: i32) {
+    let radius = radius.min(outer.width / 2).max(0);
+    if radius == 0 {
+        return;
+    }
+    let r = radius as f32;
+    for dy in 0..radius {
+        for dx in 0..radius {
+            // Distance from the pixel centre to the arc centre.
+            let px = dx as f32 + 0.5;
+            let py = dy as f32 + 0.5;
+            let dist = (r - px).hypot(r - py);
+            let keep = (r + 0.5 - dist).clamp(0.0, 1.0);
+            if keep < 1.0 {
+                renderer.fade_pixel(outer.x + dx, outer.y + dy, keep);
+                renderer.fade_pixel(outer.right() - 1 - dx, outer.y + dy, keep);
+            }
+        }
+    }
+}
+
 /// Paint a frame with `renderer`, which must start out fully transparent.
 fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
     Titlebar::draw_base_frame(renderer, &paint.base);
@@ -1474,6 +1498,10 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
                     );
                 }
             }
+        }
+
+        if !is_maximized {
+            round_top_corners(renderer, rects.outer, scale.px(ui.radius));
         }
     }
 }

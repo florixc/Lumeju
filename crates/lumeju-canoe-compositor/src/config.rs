@@ -149,6 +149,7 @@ impl XCursorTheme {
 #[derive(Debug, Clone)]
 pub struct UiConfig {
     pub border_width: i32,
+    pub radius: i32,
     pub border_active: BorderLayers,
     pub border_inactive: BorderLayers,
     pub titlebar_text_active: u32,
@@ -238,6 +239,7 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             border_width: 5,
+            radius: 8,
             border_active: BorderLayers::default(),
             border_inactive: BorderLayers::default(),
             titlebar_text_active: 0xFFFFFFFF,
@@ -1387,6 +1389,9 @@ impl Config {
         }
         if let Some(w) = d.border_width {
             self.ui.border_width = w;
+        }
+        if let Some(r) = d.radius {
+            self.ui.radius = r;
         }
         if let Some(c) = d.border_color_active {
             self.ui.border_active.outer = rgba(c);
