@@ -78,6 +78,8 @@ struct ButtonCacheKey {
     button_shadow: u32,
     close_hover_bg: u32,
     close_pressed_bg: u32,
+    titlebar_bg_active: u32,
+    titlebar_bg_inactive: u32,
     minimize_hover_bg: u32,
     minimize_pressed_bg: u32,
     maximize_hover_bg: u32,
@@ -88,12 +90,15 @@ struct ButtonCacheKey {
 struct ButtonCache {
     key: ButtonCacheKey,
     close_normal: Vec<u8>,
+    close_normal_inactive: Vec<u8>,
     close_hover: Vec<u8>,
     close_pressed: Vec<u8>,
     hide_normal: Vec<u8>,
+    hide_normal_inactive: Vec<u8>,
     hide_hover: Vec<u8>,
     hide_pressed: Vec<u8>,
     maximize_normal: Vec<u8>,
+    maximize_normal_inactive: Vec<u8>,
     maximize_hover: Vec<u8>,
     maximize_pressed: Vec<u8>,
 }
@@ -740,6 +745,8 @@ impl Titlebar {
             button_shadow: ui.button_shadow,
             close_hover_bg: ui.close_hover_bg,
             close_pressed_bg: ui.close_pressed_bg,
+            titlebar_bg_active: ui.titlebar_bg_active,
+            titlebar_bg_inactive: ui.titlebar_bg_inactive,
             minimize_hover_bg: ui.minimize_hover_bg,
             minimize_pressed_bg: ui.minimize_pressed_bg,
             maximize_hover_bg: ui.maximize_hover_bg,
@@ -756,6 +763,8 @@ impl Titlebar {
             let shadow = rgba_to_argb(ui.button_shadow);
             let close_hover_bg = rgba_to_argb(ui.close_hover_bg);
             let close_pressed_bg = rgba_to_argb(ui.close_pressed_bg);
+            let titlebar_bg_active = rgba_to_argb(ui.titlebar_bg_active);
+            let titlebar_bg_inactive = rgba_to_argb(ui.titlebar_bg_inactive);
             let minimize_hover_bg = rgba_to_argb(ui.minimize_hover_bg);
             let minimize_pressed_bg = rgba_to_argb(ui.minimize_pressed_bg);
             let maximize_hover_bg = rgba_to_argb(ui.maximize_hover_bg);
@@ -766,13 +775,16 @@ impl Titlebar {
 
             self.button_cache = Some(ButtonCache {
                 key,
-                close_normal: build_button_fill(size_px, button_bg),
+                close_normal: build_button_fill(size_px, titlebar_bg_active),
+                close_normal_inactive: build_button_fill(size_px, titlebar_bg_inactive),
                 close_hover: build_button_fill(size_px, close_hover_bg),
                 close_pressed: build_button_fill(size_px, close_pressed_bg),
-                hide_normal: bevel_button(false),
+                hide_normal: build_button_fill(size_px, titlebar_bg_active),
+                hide_normal_inactive: build_button_fill(size_px, titlebar_bg_inactive),
                 hide_hover: build_button_fill(size_px, minimize_hover_bg),
                 hide_pressed: build_button_fill(size_px, minimize_pressed_bg),
-                maximize_normal: bevel_button(false),
+                maximize_normal: build_button_fill(size_px, titlebar_bg_active),
+                maximize_normal_inactive: build_button_fill(size_px, titlebar_bg_inactive),
                 maximize_hover: build_button_fill(size_px, maximize_hover_bg),
                 maximize_pressed: build_button_fill(size_px, maximize_pressed_bg),
             });
@@ -1310,8 +1322,10 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
                 &cache.close_pressed
             } else if close_hovered {
                 &cache.close_hover
-            } else {
+            } else if is_active {
                 &cache.close_normal
+            } else {
+                &cache.close_normal_inactive
             };
             renderer.blit_argb(close_bg, button_size, button_size, close.x, close.y);
         } else {
@@ -1352,8 +1366,10 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
                     &cache.hide_pressed
                 } else if hide_hovered {
                     &cache.hide_hover
-                } else {
+                } else if is_active {
                     &cache.hide_normal
+                } else {
+                    &cache.hide_normal_inactive
                 };
                 renderer.blit_argb(hide_bg, button_size, button_size, hide.x, hide.y);
             } else {
@@ -1394,8 +1410,10 @@ fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
                     &cache.maximize_pressed
                 } else if maximize_hovered {
                     &cache.maximize_hover
-                } else {
+                } else if is_active {
                     &cache.maximize_normal
+                } else {
+                    &cache.maximize_normal_inactive
                 };
                 renderer.blit_argb(
                     maximize_bg,
