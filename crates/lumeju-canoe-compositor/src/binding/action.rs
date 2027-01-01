@@ -178,6 +178,16 @@ pub fn default_xkb_bindings(
             Action::Close,
             super::BindingEvent::Pressed,
         ),
+        // Print Screen: capture the screen (saves and copies, via grim)
+        (
+            Mode::Default,
+            Keysym::Print.raw(),
+            0,
+            Action::Spawn {
+                argv: vec!["lumeju-screenshot".to_string()],
+            },
+            super::BindingEvent::Pressed,
+        ),
         (
             Mode::Default,
             Keysym::Down.raw(),
