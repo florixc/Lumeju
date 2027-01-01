@@ -1,8 +1,28 @@
 #!/bin/sh
 # Lumeju screenshot: schermo intero -> file + appunti (Ctrl+V)
-# grim su wlroots/labwc, spectacle su KDE. Nessun sudo, nessun permesso.
+# grim su wlroots/labwc/Canoe, spectacle su KDE. Nessun sudo, nessun permesso.
+# La directory si legge da [screenshot] in lumeju-common.conf.
 set -e
-DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Immagini")"
+
+CONF="$HOME/.config/lumeju/lumeju-common.conf"
+DIR=""
+if [ -f "$CONF" ]; then
+  DIR="$(awk '
+    /^\[screenshot\]/ { dentro=1; next }
+    /^\[/ { dentro=0 }
+    dentro && /^directory[ \t]*=/ {
+      sub(/^directory[ \t]*=[ \t]*"/, "")
+      sub(/".*/, "")
+      print
+      exit
+    }
+  ' "$CONF")"
+fi
+[ -n "$DIR" ] || DIR="$HOME/Immagini/Screenshot"
+case "$DIR" in
+  "~/"*) DIR="$HOME/$(printf %s "$DIR" | cut -c3-)" ;;
+  "~")   DIR="$HOME" ;;
+esac
 mkdir -p "$DIR"
 FILE="$DIR/lumeju-$(date +%Y%m%d-%H%M%S).png"
 if command -v grim >/dev/null 2>&1; then
