@@ -18,10 +18,15 @@ if [ -f "$CONF" ]; then
     }
   ' "$CONF")"
 fi
-[ -n "$DIR" ] || DIR="$HOME/Immagini/Screenshot"
+[ -n "$DIR" ] || DIR="Screenshot"
 case "$DIR" in
   "~/"*) DIR="$HOME/$(printf %s "$DIR" | cut -c3-)" ;;
   "~")   DIR="$HOME" ;;
+  /*)    ;;
+  *)     # Relativo: sottocartella di Immagini, nome generico ogni lingua
+         IMMAGINI="$(xdg-user-dir PICTURES 2>/dev/null)"
+         [ -n "$IMMAGINI" ] || IMMAGINI="$HOME/Pictures"
+         DIR="$IMMAGINI/$DIR" ;;
 esac
 mkdir -p "$DIR"
 FILE="$DIR/lumeju-$(date +%Y%m%d-%H%M%S).png"
