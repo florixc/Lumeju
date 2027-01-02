@@ -829,6 +829,18 @@ fn render(state: &mut State, crtc: crtc::Handle) {
                 FrameFlags::DEFAULT,
             ) {
                 Ok(result) => {
+                    use smithay::backend::drm::compositor::PrimaryPlaneElement;
+                    // Wait for the GPU to finish drawing before showing
+                    // the frame, when it cannot signal completion itself.
+                    // Otherwise the display shows a half-drawn image:
+                    // black pieces or pieces of older frames, and the
+                    // flip stalls waiting on the fence.
+                    if result.needs_sync() {
+                        if let PrimaryPlaneElement::Swapchain(principal) = &result.primary_element {
+                            let _ = principal.sync.wait();
+                        }
+                        let _ = renderer.with_context(|gl| unsafe { gl.Finish() });
+                    }
                     if !result.is_empty {
                         let size = output.current_mode().map(|m| m.size).unwrap_or_default();
                         damage = Some(vec![smithay::utils::Rectangle::from_size(size)]);
